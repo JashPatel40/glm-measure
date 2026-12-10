@@ -28,8 +28,10 @@ void main() => runApp(
 );
 
 class DiagnosticPage extends StatefulWidget {
-  const DiagnosticPage({super.key, this.history});
+  const DiagnosticPage({super.key, this.history, this.watchBluetooth = true});
   final MeasurementHistory? history;
+  // Tests turn this off: the plugin call leaves a pending timer.
+  final bool watchBluetooth;
   @override
   State<DiagnosticPage> createState() => _DiagnosticPageState();
 }
@@ -70,6 +72,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
     super.initState();
     session.addListener(onReading);
     session.restoreTool();
+    if (widget.watchBluetooth) session.watchBluetooth();
     loadHistory();
   }
 
@@ -612,7 +615,10 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         );
       },
     );
-    if (!session.busy && !session.scanning && !session.connected) {
+    if (!session.busy &&
+        !session.scanning &&
+        !session.connected &&
+        !session.bluetoothOff) {
       session.run(session.scan);
     }
     await sheet;
@@ -643,34 +649,47 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
             : toolName(session.device!),
         style: Theme.of(context).textTheme.titleLarge,
       ),
-      Text(session.status),
-      const SizedBox(height: 16),
-      Wrap(
-        spacing: 12,
-        children: [
-          FilledButton.icon(
-            onPressed: session.busy || session.connected
-                ? null
-                : () => session.run(
-                    session.scanning ? session.stopScan : session.scan,
-                  ),
-            icon: const Icon(Icons.search),
-            label: Text(session.scanning ? 'Stop scan' : 'Scan'),
+      if (session.bluetoothOff)
+        const Card(
+          child: ListTile(
+            leading: Icon(Icons.bluetooth_disabled),
+            title: Text('Bluetooth is off'),
+            subtitle: Text(
+              'Turn on Bluetooth in your device settings to find your tool.',
+            ),
           ),
-          if (session.device != null)
-            OutlinedButton(
-              onPressed: session.busy
+        )
+      else
+        Text(session.status),
+      const SizedBox(height: 16),
+      if (!session.bluetoothOff)
+        Wrap(
+          spacing: 12,
+          children: [
+            FilledButton.icon(
+              onPressed: session.busy || session.connected
                   ? null
                   : () => session.run(
-                      session.connected
-                          ? session.disconnect
-                          : () => connectTool(session.device!),
+                      session.scanning ? session.stopScan : session.scan,
                     ),
-              child: Text(session.connected ? 'Disconnect' : 'Reconnect'),
+              icon: const Icon(Icons.search),
+              label: Text(session.scanning ? 'Stop scan' : 'Scan'),
             ),
-        ],
-      ),
-      if (session.remembered != null &&
+            if (session.device != null)
+              OutlinedButton(
+                onPressed: session.busy
+                    ? null
+                    : () => session.run(
+                        session.connected
+                            ? session.disconnect
+                            : () => connectTool(session.device!),
+                      ),
+                child: Text(session.connected ? 'Disconnect' : 'Reconnect'),
+              ),
+          ],
+        ),
+      if (!session.bluetoothOff &&
+          session.remembered != null &&
           session.device == null &&
           !session.devices.containsKey(session.remembered!.deviceId))
         Card(
@@ -693,7 +712,8 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         ),
       if (session.scanning) const LinearProgressIndicator(),
       const SizedBox(height: 16),
-      if (session.scannedOnce &&
+      if (!session.bluetoothOff &&
+          session.scannedOnce &&
           !session.scanning &&
           !session.connected &&
           session.devices.isEmpty)
@@ -706,7 +726,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
             ),
           ),
         ),
-      if (!session.connected)
+      if (!session.connected && !session.bluetoothOff)
         ...session.devices.values.map(
           (d) => Card(
             child: ListTile(
