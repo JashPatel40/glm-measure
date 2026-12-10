@@ -30,9 +30,7 @@ void main() {
     final older = row(8, 10), newer = row(9, 10), newest = row(9, 11);
     final history = TestHistory([newest, newer, older]);
     await tester.pumpWidget(
-      MaterialApp(
-        home: DiagnosticPage(history: history, watchBluetooth: false),
-      ),
+      MaterialApp(home: DiagnosticPage(history: history)),
     );
     await tester.tap(find.text('History'));
     await tester.pumpAndSettle();
@@ -70,9 +68,7 @@ void main() {
       ),
     );
     await tester.pumpWidget(
-      MaterialApp(
-        home: DiagnosticPage(history: history, watchBluetooth: false),
-      ),
+      MaterialApp(home: DiagnosticPage(history: history)),
     );
     await tester.tap(find.text('History'));
     await tester.pumpAndSettle();
@@ -85,9 +81,7 @@ void main() {
   testWidgets('Bluetooth off hides scanning and explains briefly', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      const MaterialApp(home: DiagnosticPage(watchBluetooth: false)),
-    );
+    await tester.pumpWidget(const MaterialApp(home: DiagnosticPage()));
     final session =
         (tester.state(find.byType(DiagnosticPage)) as dynamic).session
             as Diagnostics;
@@ -128,9 +122,7 @@ void main() {
   testWidgets('initial screen requires operator to start scanning', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      const MaterialApp(home: DiagnosticPage(watchBluetooth: false)),
-    );
+    await tester.pumpWidget(const MaterialApp(home: DiagnosticPage()));
     final navigation = tester.widget<NavigationBar>(find.byType(NavigationBar));
     expect(
       navigation.destinations

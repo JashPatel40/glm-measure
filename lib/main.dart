@@ -23,14 +23,14 @@ void main() => runApp(
       brightness: Brightness.dark,
       colorSchemeSeed: const Color(0xff007f78),
     ),
-    home: const DiagnosticPage(),
+    home: const DiagnosticPage(watchBluetooth: true),
   ),
 );
 
 class DiagnosticPage extends StatefulWidget {
-  const DiagnosticPage({super.key, this.history, this.watchBluetooth = true});
+  const DiagnosticPage({super.key, this.history, this.watchBluetooth = false});
   final MeasurementHistory? history;
-  // Tests turn this off: the plugin call leaves a pending timer.
+  // Off in tests: the plugin's state call leaves a pending timer.
   final bool watchBluetooth;
   @override
   State<DiagnosticPage> createState() => _DiagnosticPageState();
@@ -654,9 +654,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
           child: ListTile(
             leading: Icon(Icons.bluetooth_disabled),
             title: Text('Bluetooth is off'),
-            subtitle: Text(
-              'Turn on Bluetooth in your device settings to find your tool.',
-            ),
+            subtitle: Text(Diagnostics.bluetoothOffMessage),
           ),
         )
       else

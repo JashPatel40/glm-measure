@@ -106,7 +106,7 @@ class Diagnostics extends ChangeNotifier {
   bool get canPressMeasure => connected && _bosch != null;
 
   static const bluetoothOffMessage =
-      'Bluetooth is off. Turn it on in your device settings to find your tool.';
+      'Turn on Bluetooth in your device settings to find your tool.';
 
   Future<void> watchBluetooth() async {
     try {
