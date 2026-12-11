@@ -1,4 +1,11 @@
 # Changelog
+## [Unreleased]
+### Added
+- Devices screen shows a short notice when Bluetooth is off and hides scanning until it is on.
+- Contributor rules, git workflow, release process, protected areas and definition of done in docs/.
+- Repository validators (secrets, device addresses, forbidden files, layer boundaries) and git hooks (commit message, protected branches).
+- CI on every pull request; an automatic release-mode APK attached to a GitHub pre-release after a merge into main.
+
 
 ## 0.1.0 baseline candidate
 
