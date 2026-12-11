@@ -1,0 +1,87 @@
+name: CI
+
+# Runs on every pull request and every push to main or develop, so problems
+# are found BEFORE merge. (The ERP repository only checks after merge.)
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+
+jobs:
+  # Stage 1: fast gates. A critical validator failure stops everything.
+  gate:
+    name: Gate (validators, format, analyze)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - name: Validator self-test
+        run: dart run tool/validate_all.dart --self-test
+      - name: Repository validators (secrets, identifiers, files, layers)
+        run: dart run tool/validate_all.dart
+      # Advisory until the one-time "style: format code" commit lands, then
+      # remove continue-on-error to make it blocking.
+      - name: Format check
+        run: dart format --output=none --set-exit-if-changed lib test tool
+        continue-on-error: true
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+  # Stage 2: unit and widget tests.
+  test:
+    name: Test
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter test --coverage
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage/lcov.info
+          retention-days: 7
+
+  # Stage 3: prove the app still builds.
+  build:
+    name: Build debug APK
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      # Smoke test only. The APK is NOT uploaded here: one debug APK is about
+      # 165 MB and GitHub Free allows 500 MB of artifact storage in total.
+      # Installable APKs come from build-apk.yml, attached to a Release.
+      - run: flutter build apk --debug

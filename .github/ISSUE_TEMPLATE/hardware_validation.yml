@@ -1,0 +1,58 @@
+name: Hardware validation record
+description: Record one physical test of the app with a real tool (see docs/HARDWARE_TESTING.md)
+labels: [hardware]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One record per test session. Keep raw captures and device addresses local.
+        "Not performed" is a valid answer; an invented result is not.
+  - type: input
+    id: build
+    attributes:
+      label: App version and commit
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Phone, Android version and tool model
+    validations:
+      required: true
+  - type: dropdown
+    id: reference
+    attributes:
+      label: Reference level selected on the tool
+      options: [Front, Rear, Tripod or other, Not recorded]
+    validations:
+      required: true
+  - type: dropdown
+    id: permanent
+    attributes:
+      label: Permanent Laser
+      options: ["On", "Off", Both tested]
+    validations:
+      required: true
+  - type: textarea
+    id: readings
+    attributes:
+      label: Tool display versus app, per reading
+      description: "Distance and unit on the tool, distance and unit in the app, offset applied, saved result."
+      placeholder: "1) tool 1.456 m, app 1.456 m, no offset, saved once"
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks performed (tick only what you did)
+      options:
+        - label: Physical button on the tool saved exactly one reading
+        - label: Capture button in the app saved exactly one reading
+        - label: Reconnect, then one more reading
+        - label: Restart the app, history still present
+        - label: Negative clearance showed a warning
+        - label: Report or print output matched the saved readings
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything unexpected

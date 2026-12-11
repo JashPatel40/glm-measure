@@ -46,6 +46,9 @@ class Diagnostics extends ChangeNotifier {
   String? lastDeviceId;
   DateTime? receivedAt;
   bool scannedOnce = false;
+  // Only a confirmed "powered off" hides scanning; unknown stays usable.
+  bool bluetoothOff = false;
+  StreamSubscription<AvailabilityState>? _availability;
   final _observedIds = <String>{};
   BleDevice? remembered;
   Future<File> get _toolFile async => File(
@@ -101,6 +104,33 @@ class Diagnostics extends ChangeNotifier {
   }
 
   bool get canPressMeasure => connected && _bosch != null;
+
+  static const bluetoothOffMessage =
+      'Turn on Bluetooth in your device settings to find your tool.';
+
+  Future<void> watchBluetooth() async {
+    try {
+      setBluetooth(await UniversalBle.getBluetoothAvailabilityState());
+      _availability ??= UniversalBle.availabilityStream.listen(setBluetooth);
+    } catch (e) {
+      record('Bluetooth state unavailable: $e');
+    }
+  }
+
+  void setBluetooth(AvailabilityState state) {
+    final off = state == AvailabilityState.poweredOff;
+    if (off == bluetoothOff) return;
+    bluetoothOff = off;
+    if (off) {
+      _timer?.cancel();
+      _scan?.cancel();
+      scanning = false;
+      status = 'Bluetooth is off';
+    } else if (!connected && !scanning) {
+      status = 'Ready to scan';
+    }
+    update();
+  }
 
   int laserReadyRevision = 0;
   Completer<DeviceReading>? _capture;
@@ -245,7 +275,9 @@ class Diagnostics extends ChangeNotifier {
     try {
       await action();
     } catch (e) {
-      status = e.toString().replaceFirst('Bad state: ', '');
+      status = bluetoothOff
+          ? 'Bluetooth is off'
+          : e.toString().replaceFirst('Bad state: ', '');
       record('Error: $e');
     } finally {
       busy = false;
@@ -254,8 +286,11 @@ class Diagnostics extends ChangeNotifier {
   }
 
   Future<void> scan() async {
+    if (bluetoothOff) throw StateError(bluetoothOffMessage);
     await UniversalBle.requestPermissions(withAndroidFineLocation: false);
     final state = await UniversalBle.getBluetoothAvailabilityState();
+    setBluetooth(state);
+    if (bluetoothOff) throw StateError(bluetoothOffMessage);
     if (state != AvailabilityState.poweredOn) {
       throw StateError(
         'Bluetooth: ${state.name}. Check Nearby devices permission and Bluetooth in Android settings.',
@@ -452,6 +487,7 @@ class Diagnostics extends ChangeNotifier {
     _closed = true;
     _timer?.cancel();
     _scan?.cancel();
+    _availability?.cancel();
     if (scanning) UniversalBle.stopScan().catchError((Object _) {});
     clearListeners();
     if (connected) device?.disconnect().catchError((Object _) {});
