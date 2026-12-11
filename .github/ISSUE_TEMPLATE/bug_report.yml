@@ -1,0 +1,62 @@
+name: Bug report
+description: Something in the app behaves wrongly
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste Bluetooth device addresses, raw captures, customer data or keys.
+        Redact them first. Describe the tool by model only.
+  - type: input
+    id: version
+    attributes:
+      label: App version and build
+      description: Settings or the release name, for example 0.1.0 (debug or release)
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone or tablet and Android version
+    validations:
+      required: true
+  - type: input
+    id: tool
+    attributes:
+      label: Measuring tool model
+      description: For example GLM 100-25 C. Write "none" if no tool was connected.
+  - type: dropdown
+    id: laser
+    attributes:
+      label: Permanent Laser and reference
+      options:
+        - Permanent Laser off, front reference
+        - Permanent Laser on, front reference
+        - Other reference level (say which below)
+        - Not relevant
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open Inspect  2. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual result
+      description: Include the value on the tool display and the value in the app, with units.
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: Data impact
+      description: Was any reading lost, duplicated or changed? Do not delete data to retry.
+  - type: textarea
+    id: log
+    attributes:
+      label: Diagnostics log (redacted)
+      render: text

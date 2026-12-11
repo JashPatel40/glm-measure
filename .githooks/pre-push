@@ -1,0 +1,20 @@
+#!/bin/sh
+# 1. Block direct pushes to main and develop (GitHub cannot enforce this on a
+#    private repository without a paid plan). Intentional release pushes:
+#    ALLOW_PROTECTED_PUSH=1 git push
+# 2. Run the same analysis and tests CI will run, so failures show up here.
+
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+  for protected in refs/heads/main refs/heads/develop; do
+    if [ "$remote_ref" = "$protected" ] && [ "${ALLOW_PROTECTED_PUSH:-}" != "1" ]; then
+      echo "Blocked: direct push to ${protected#refs/heads/}." >&2
+      echo "Open a pull request, or set ALLOW_PROTECTED_PUSH=1 for an intentional push." >&2
+      exit 1
+    fi
+  done
+done
+
+echo "pre-push: analyzing..."
+flutter analyze --no-fatal-infos || exit 1
+echo "pre-push: testing..."
+flutter test || exit 1
