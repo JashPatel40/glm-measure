@@ -1,5 +1,7 @@
 # GLM Measure for Android
 
+Contributing: read [CONTRIBUTING.md](CONTRIBUTING.md) first. The documentation index is [docs/README.md](docs/README.md).
+
 ## Inspection workflow
 
 ### Data protection

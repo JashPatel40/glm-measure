@@ -10,7 +10,7 @@
 | `release/vX.Y.Z` | Version, changelog and known-issues update for one release | Branched from `develop`, merged to `main` (see [RELEASE_PROCESS.md](RELEASE_PROCESS.md)) |
 | `hotfix/<name>` | Urgent fix to a released version | Branched from `main`, merged to `main` and back to `develop` |
 
-Names are lowercase with hyphens. Delete branches after they merge.
+Names are lowercase with hyphens. Delete a `feature/*`, `fix/*`, `chore/*` or `release/*` branch by hand after it merges. Never delete `main` or `develop`, and do not turn on GitHub's "automatically delete head branches": it would delete `develop` when you merge it into `main`.
 
 ## Commits
 [Conventional Commits](https://www.conventionalcommits.org/). The `commit-msg` hook rejects anything else.
