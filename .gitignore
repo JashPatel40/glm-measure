@@ -67,3 +67,33 @@ android/.kotlin/
 bugreport*.txt
 .env
 *.aab
+
+# --- Added by repository governance (see docs/GIT_WORKFLOW.md) ---
+# Environment files: keep a template, never the real file
+.env.*
+!.env.example
+
+# Android local and signing artefacts
+*.p12
+*.pfx
+android/**/key.properties
+android/.gradle/
+android/captures/
+
+# Assistant instruction files, prompts and session logs stay local
+AGENTS.md
+CLAUDE.md
+.kiro/
+.agents/
+.claude/
+.codex/
+.cursor/
+
+# Local scratch and evidence you do not want to commit
+.local/
+.temp/
+*.btsnoop_hci
+bugreport*/
+
+# Coverage output
+coverage/
