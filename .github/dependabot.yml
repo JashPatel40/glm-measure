@@ -1,0 +1,29 @@
+version: 2
+updates:
+  # Dart and Flutter packages. Versions in pubspec.yaml are pinned on purpose;
+  # Dependabot proposes each bump as its own pull request so it can be tested.
+  # A universal_ble bump changes Bluetooth behaviour: it needs the hardware
+  # validation in docs/HARDWARE_TESTING.md before merging.
+  - package-ecosystem: pub
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: build(deps)
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci(deps)
+
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: build(deps)
