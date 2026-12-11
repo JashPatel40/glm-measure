@@ -29,7 +29,7 @@ Code owners ([.github/CODEOWNERS](../.github/CODEOWNERS)) are asked to review th
 | Files | `android/`, `pubspec.yaml`, `pubspec.lock` |
 |---|---|
 | Why | Changing the application ID or signing key stops in-place updates. A new permission changes what users agree to. |
-| Rules | `com.example.glm_measure` and the signing identity are unchanged. No credentials in files. Dependencies stay pinned. A `universal_ble` update needs hardware validation. |
+| Rules | `com.example.glm_measure` and the signing identity are unchanged, except the one-time move from the debug key to the release key described in [RELEASE_PROCESS.md](RELEASE_PROCESS.md). No credentials in files. Dependencies stay pinned. A `universal_ble` update needs hardware validation. |
 | Evidence | Install over the previous build on a phone and confirm data survives. |
 
 ## Pipeline and guard rails

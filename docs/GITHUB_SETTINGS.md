@@ -24,8 +24,7 @@ Because protection is unavailable, the repository relies on hooks, CI and the ow
 3. **Settings, Code security**: enable the dependency graph, Dependabot alerts and Dependabot security updates.
 4. **Labels**: `hardware`, `needs-hardware-test`, `security` and `blocked` were created on 11 Dec 2026; `dependencies`, `bug` and `enhancement` already existed.
 5. **Settings, Secrets and variables, Actions**
-   - `DEBUG_KEYSTORE_BASE64`: needed for the automatic APK on `main`. How to set it without displaying it: [RELEASE_PROCESS.md](RELEASE_PROCESS.md), "Signing identity".
-   - `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`: only when the first signed release is planned.
+   - `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`: the release key, used by the automatic APK on `main` and by tagged releases. Set them with `tool/set_release_secrets.ps1` (it prints only names); see [RELEASE_PROCESS.md](RELEASE_PROCESS.md), "Release key".
    - Never paste any of them into issues or chat.
 5b. **Storage**: GitHub Free gives 500 MB shared by Actions artifacts and packages (checked in GitHub's billing documentation, 10 Dec 2026). The workflows keep APKs out of artifacts for this reason. Release assets are not part of that pool.
 6. **Default branch**: keep `main`. Day-to-day work happens on `develop`.
