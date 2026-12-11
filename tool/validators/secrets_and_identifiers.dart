@@ -15,7 +15,14 @@ final _secretPatterns = <String, RegExp>{
 };
 
 // Bluetooth device addresses identify a physical instrument and stay local.
-final _bluetoothAddress = RegExp(r'\b(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b');
+// Exactly six pairs. A longer run of pairs (for example a 32-pair SHA-256
+// certificate fingerprint, which is public) is not a device address, so a
+// match may not touch further hex pairs on either side.
+final _bluetoothAddress = RegExp(
+  r'(?<![0-9A-Fa-f])(?<![0-9A-Fa-f]{2}:)'
+  r'(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}'
+  r'(?![0-9A-Fa-f]|:[0-9A-Fa-f]{2})',
+);
 
 bool _isPlaceholderAddress(String address) {
   final hex = address.replaceAll(':', '').toLowerCase();
@@ -67,6 +74,13 @@ List<String> selfTest() {
     "storePassword = '${'hunter'}22'": true,
     'storePassword = System.getenv("X")': false,
     'plain text 12:30:45 time': false,
+    // A certificate fingerprint is 32 pairs and public: never an address.
+    'fp ${List.generate(32, (i) => (i * 7 + 3).toRadixString(16).padLeft(2, '0')).join(':')}':
+        false,
+    // Seven pairs is not an address either.
+    'seven de:ad:be:ef:${'12'}:34:56': false,
+    // An address followed by punctuation still counts.
+    'addr de:ad:be:ef:${'12'}:34: noted': true,
   };
   cases.forEach((text, expected) {
     final hit = checkText('fixture', text).isNotEmpty;
