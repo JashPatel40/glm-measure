@@ -1,0 +1,5 @@
+#!/bin/sh
+# Fast gate on what is about to be committed: secrets, device identifiers,
+# forbidden tracked files and layer boundaries. Takes about a second.
+# Install once per clone: see docs/ONBOARDING.md.
+exec dart run tool/validate_all.dart --staged

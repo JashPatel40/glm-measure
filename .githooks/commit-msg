@@ -1,0 +1,26 @@
+#!/bin/sh
+# Conventional Commits: <type>(<scope>)!: <subject>
+# Release notes and the changelog are written from these prefixes.
+first_line=$(head -n 1 "$1")
+
+case "$first_line" in
+  "Merge "*|"Revert "*|"fixup! "*|"squash! "*) exit 0 ;;
+esac
+
+types='feat|fix|perf|refactor|docs|test|build|ci|chore|security|revert|release'
+if ! printf '%s\n' "$first_line" | grep -Eq "^($types)(\([a-z0-9._/-]+\))?!?: .{3,}$"; then
+  cat >&2 <<EOF
+Commit message rejected: "$first_line"
+
+Use: <type>(<optional scope>): <what changed, in the imperative>
+Types: feat fix perf refactor docs test build ci chore security revert release
+Example: fix(storage): keep raw readings when a restore is retried
+EOF
+  exit 1
+fi
+
+length=$(printf '%s' "$first_line" | wc -c | tr -d ' ')
+if [ "$length" -gt 72 ]; then
+  echo "Warning: subject is $length characters; keep it to 72 or fewer." >&2
+fi
+exit 0
