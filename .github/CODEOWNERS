@@ -1,0 +1,35 @@
+# Code owners are asked to review pull requests that touch these paths.
+# Areas and the rules behind them: docs/PROTECTED_AREAS.md
+# Note: on a private repository without a paid plan GitHub does not REQUIRE
+# these reviews. Until that changes, the pull request template and the owner
+# enforce them. Add contributors' handles below as the team grows.
+
+# Default owner for everything.
+*                                   @JashPatel40
+
+# Bluetooth protocol and device capture. Hardware evidence required.
+/lib/bosch_protocol.dart            @JashPatel40
+/lib/diagnostics.dart               @JashPatel40
+/docs/BOSCH_PROTOCOL.md             @JashPatel40
+/test/capture_test.dart             @JashPatel40
+/tool/check_bosch_fixture.dart      @JashPatel40
+
+# Storage, history and backup. Historical readings must survive.
+/lib/json_storage.dart              @JashPatel40
+/lib/measurement_history.dart       @JashPatel40
+/lib/backup.dart                    @JashPatel40
+/docs/DATABASE.md                   @JashPatel40
+
+# Calculations and reports.
+/lib/inspection_units.dart          @JashPatel40
+/lib/inspection_report.dart         @JashPatel40
+
+# Android identity, permissions and signing.
+/android/                           @JashPatel40
+/pubspec.yaml                       @JashPatel40
+/pubspec.lock                       @JashPatel40
+
+# Pipeline, hooks and validators: they protect everything else.
+/.github/                           @JashPatel40
+/.githooks/                         @JashPatel40
+/tool/                              @JashPatel40
