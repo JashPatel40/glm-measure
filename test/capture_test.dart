@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:glm_measure/bosch_protocol.dart';
+import 'package:glm_measure/devices/bosch_glm/bosch_protocol.dart';
 import 'inspection_test.dart' show TestTool;
 
 Uint8List packet(String hex) => Uint8List.fromList(
