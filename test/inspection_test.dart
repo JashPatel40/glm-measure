@@ -334,7 +334,7 @@ void main() {
       t.emitDistance(.089);
       await tester.pump();
 
-      await wait('1 of 8 cells recorded');
+      await wait('1 of 8 recorded');
       await press('Capture new reading');
       expect(find.text('Save reading'), findsNothing);
       await press('Cancel');
@@ -369,7 +369,7 @@ void main() {
       );
       await tester.enterText(find.byType(TextFormField).first, 'Run B');
       await press('Start inspection');
-      await wait('0 of 8 cells recorded');
+      await wait('0 of 8 recorded');
       final second = jsonDecode(file.readAsStringSync())[0];
       expect(second['angles']['1'], 12.5);
       expect(second['labels']['1'], 'Feed');
@@ -380,7 +380,7 @@ void main() {
       await press('Run A');
       await tester.enterText(find.byType(TextFormField).first, 'Run C');
       await press('Start inspection');
-      await wait('0 of 8 cells recorded');
+      await wait('0 of 8 recorded');
       await tap(find.byTooltip('Inspection settings'));
       await press('Edit inspection details');
       await tester.enterText(find.byType(TextFormField).at(1), 'Vessel A');
@@ -410,11 +410,11 @@ void main() {
       await tap(find.byTooltip('Reading options'));
       await press('Delete reading');
       await press('Delete reading');
-      await wait('0 of 8 cells recorded');
+      await wait('0 of 8 recorded');
       await press('Enter manual reading');
       await tester.enterText(find.byType(TextFormField), '12.5');
       await press('Save manual reading');
-      await wait('1 of 8 cells recorded');
+      await wait('1 of 8 recorded');
       expect(
         (jsonDecode(file.readAsStringSync()) as List)
             .firstWhere((s) => s['name'] == 'Run A')['attempts']

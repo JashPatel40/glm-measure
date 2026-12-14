@@ -130,7 +130,7 @@ void main() {
       expect(attempts().first['laser']['rawMeters'], .117123456);
       expect(attempts().first['laser']['offsetMillimeters'], 100);
       expect(state(tester).position, 1);
-      expect(find.text('1 of 4 cells recorded'), findsOneWidget);
+      expect(find.text('1 of 4 recorded'), findsOneWidget);
       await tester.ensureVisible(find.text('Enter manual reading'));
       await tester.tap(find.text('Enter manual reading'));
       await tester.pumpAndSettle();
@@ -189,7 +189,7 @@ void main() {
         expect(history.rows.first.id, attempts().last['id']);
       }
       expect(tool.writes, 0);
-      expect(find.text('4 of 4 cells recorded'), findsOneWidget);
+      expect(find.text('4 of 4 recorded'), findsOneWidget);
       expect(find.textContaining('All positions recorded'), findsOneWidget);
     },
   );
@@ -253,7 +253,7 @@ void main() {
       );
       expect(attempts(), isEmpty);
       expect(state(tester).position, 1);
-      expect(find.text('0 of 4 cells recorded'), findsOneWidget);
+      expect(find.text('0 of 4 recorded'), findsOneWidget);
       blocker.deleteSync();
       await tester.tap(find.text('Retry save'));
       await settleSave(tester);
@@ -292,7 +292,7 @@ void main() {
       await tester.tap(find.text('Review later'));
       await tester.pumpAndSettle();
       expect(state(tester).position, 12);
-      expect(find.text('0 of 32 cells recorded'), findsOneWidget);
+      expect(find.text('0 of 32 recorded'), findsOneWidget);
       expect(attempts().length, 2);
     },
   );

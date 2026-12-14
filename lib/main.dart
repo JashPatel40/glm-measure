@@ -653,8 +653,16 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
               : writeError
               ? retryHistory
               : null,
+          // History failures are retried in History, not as an inspection save.
+          retryLabel: 'Retry',
           message: active
               ? 'Waiting for the instrument'
+              : historyError
+              ? 'History unavailable'
+              : writeError
+              ? 'Reading waiting to save in History'
+              : saving
+              ? 'Saving…'
               : ready
               ? 'Connected · ready to measure'
               : session.status,

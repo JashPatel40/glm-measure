@@ -997,8 +997,8 @@ class InspectionPageState extends State<InspectionPage> {
             Expanded(
               child: valuePanel(
                 laser?.offsetMillimeters == null
-                    ? 'Device · raw'
-                    : 'Device · clearance',
+                    ? 'Device distance'
+                    : 'Device clearance',
                 laser?.resultMm,
               ),
             ),
@@ -1142,7 +1142,7 @@ class InspectionPageState extends State<InspectionPage> {
             Flexible(
               flex: 2,
               child: Text(
-                '${summary.measured} of ${summary.total} cells recorded',
+                '${summary.measured} of ${summary.total} recorded',
                 style: t.textTheme.labelMedium,
                 textAlign: TextAlign.end,
               ),

@@ -97,12 +97,13 @@ class MeasureBar extends StatelessWidget {
     this.cancel,
     this.message = '',
     this.retry,
+    this.retryLabel = 'Retry save',
     this.locked = false,
   });
   final bool ready, busy, locked;
   final VoidCallback measure, connect;
   final VoidCallback? cancel, retry;
-  final String message;
+  final String message, retryLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -174,10 +175,7 @@ class MeasureBar extends StatelessWidget {
                   if (cancel != null)
                     TextButton(onPressed: cancel, child: const Text('Cancel')),
                   if (retry != null)
-                    TextButton(
-                      onPressed: retry,
-                      child: const Text('Retry save'),
-                    ),
+                    TextButton(onPressed: retry, child: Text(retryLabel)),
                 ],
               ),
             ],
