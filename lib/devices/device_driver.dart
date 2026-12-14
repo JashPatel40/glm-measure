@@ -16,6 +16,10 @@ import 'dart:typed_data';
 abstract class DeviceDriver {
   const DeviceDriver();
 
+  /// Stable id stored with every reading, for example `bosch-glm`.
+  /// Never change it once released: saved records refer to it.
+  String get id;
+
   /// True when an advertised name looks like this device family. A hint only:
   /// connecting still verifies the Bluetooth channel.
   bool matchesName(String? name);

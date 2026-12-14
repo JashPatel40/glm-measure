@@ -107,6 +107,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       rawMeters: raw,
       deviceId: session.lastDeviceId,
       deviceName: session.device?.name,
+      driver: session.driver.id,
       offsetMillimeters:
           page == 0 && offsetMode && mm != null && mm.isFinite && mm >= 0
           ? mm
