@@ -1,5 +1,5 @@
 import 'package:glm_measure/diagnostics.dart';
-import 'package:glm_measure/bosch_protocol.dart';
+import 'package:glm_measure/devices/bosch_glm/bosch_protocol.dart';
 import 'package:glm_measure/inspection_setup.dart';
 import 'package:universal_ble/universal_ble.dart';
 import 'package:glm_measure/inspection_report.dart';

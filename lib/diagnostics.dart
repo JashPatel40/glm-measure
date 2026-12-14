@@ -6,18 +6,12 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:universal_ble/universal_ble.dart';
-import 'bosch_protocol.dart';
+import 'devices/bosch_glm/bosch_glm_driver.dart';
+import 'devices/device_driver.dart';
 
 String hexPacket(List<int> bytes) =>
     bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join(' ');
 
-// Names are discovery hints only. Connection checks the service capabilities.
-bool supportedName(String? name) =>
-    RegExp(r'\bGLM\s*\d', caseSensitive: false).hasMatch(name ?? '');
-bool supportedTool(BleDevice d) =>
-    supportedName(d.name) ||
-    d.services.any((s) => s.toLowerCase() == boschService) ||
-    d.serviceData.keys.any((s) => s.toLowerCase() == boschService);
 String toolName(BleDevice d) =>
     (d.name ?? '').trim().isNotEmpty ? d.name! : 'Bosch-compatible laser tool';
 
@@ -31,6 +25,18 @@ class DeviceReading {
 class MeasurementCancelled implements Exception {}
 
 class Diagnostics extends ChangeNotifier {
+  Diagnostics({this.driver = const BoschGlmDriver()});
+
+  /// What is specific to the connected tool family (devices/device_driver.dart).
+  final DeviceDriver driver;
+
+  // Names are discovery hints only. Connection checks the service capabilities.
+  bool supportedName(String? name) => driver.matchesName(name);
+  bool supportedTool(BleDevice d) =>
+      supportedName(d.name) ||
+      d.services.any((s) => s.toLowerCase() == driver.serviceUuid) ||
+      d.serviceData.keys.any((s) => s.toLowerCase() == driver.serviceUuid);
+
   final devices = <String, BleDevice>{};
   final log = <String>[];
   final _listeners = <StreamSubscription<dynamic>>[];
@@ -91,7 +97,7 @@ class Diagnostics extends ChangeNotifier {
       d.name = remembered!.name;
     }
     if (!supportedTool(d)) {
-      if (RegExp(r'\bGLM\s*\d', caseSensitive: false).hasMatch(d.name ?? '')) {
+      if (driver.matchesName(d.name)) {
         devices.remove(d.deviceId);
       }
       return;
@@ -144,13 +150,13 @@ class Diagnostics extends ChangeNotifier {
     final channel = _bosch;
     if (!canPressMeasure || channel == null)
       throw StateError('Connect the Bosch before measuring.');
-    record('TX measure key ${hexPacket(measureKey)}');
-    await channel.write(measureKey, withResponse: true);
+    record('TX measure key ${hexPacket(driver.measureCommand)}');
+    await channel.write(driver.measureCommand, withResponse: true);
   }
 
   void receiveBoschFrame(String id, Uint8List bytes) {
     if (!connected || device?.deviceId != id) return;
-    final meters = capturedDistance(bytes);
+    final meters = driver.decodeDistance(bytes);
     if (meters != null) {
       final packet = hexPacket(bytes);
       if (lastFrame[id] == packet) {
@@ -163,7 +169,7 @@ class Diagnostics extends ChangeNotifier {
       lastMeters = meters;
       readingRevision++;
       record('Decoded distance $meters m, revision $readingRevision');
-    } else if (capturedLaserReady(bytes)) {
+    } else if (driver.isLaserReady(bytes)) {
       laserReadyRevision++;
       record('Laser ready, revision $laserReadyRevision');
     } else if (bytes.length == 20) {
@@ -396,10 +402,10 @@ class Diagnostics extends ChangeNotifier {
       );
       final verified = services.any(
         (service) =>
-            service.uuid.toLowerCase() == boschService &&
+            service.uuid.toLowerCase() == driver.serviceUuid &&
             service.characteristics.any(
               (c) =>
-                  c.uuid.toLowerCase() == boschData &&
+                  c.uuid.toLowerCase() == driver.dataCharacteristicUuid &&
                   c.properties.contains(CharacteristicProperty.write) &&
                   (c.properties.contains(CharacteristicProperty.indicate) ||
                       c.properties.contains(CharacteristicProperty.notify)),
@@ -424,8 +430,8 @@ class Diagnostics extends ChangeNotifier {
             continue;
           final matched =
               verified &&
-              service.uuid.toLowerCase() == boschService &&
-              c.uuid.toLowerCase() == boschData;
+              service.uuid.toLowerCase() == driver.serviceUuid &&
+              c.uuid.toLowerCase() == driver.dataCharacteristicUuid;
           final sub = c.onValueReceived.listen((bytes) {
             record('RX $path ${hexPacket(bytes)}');
             if (matched) receiveBoschFrame(target.deviceId, bytes);
@@ -439,8 +445,10 @@ class Diagnostics extends ChangeNotifier {
             }
             record('Listening $path');
             if (matched) {
-              record('TX enable readings ${hexPacket(enableReadings)}');
-              await c.write(enableReadings, withResponse: true);
+              record(
+                'TX enable readings ${hexPacket(driver.enableReadingsCommand)}',
+              );
+              await c.write(driver.enableReadingsCommand, withResponse: true);
               if (connected) _bosch = c;
             }
           } catch (e) {

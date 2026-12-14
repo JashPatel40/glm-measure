@@ -1,5 +1,5 @@
 import 'dart:typed_data';
-import '../lib/bosch_protocol.dart';
+import '../lib/devices/bosch_glm/bosch_protocol.dart';
 
 void main() {
   final frame = Uint8List.fromList([

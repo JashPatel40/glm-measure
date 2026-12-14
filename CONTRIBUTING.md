@@ -18,7 +18,7 @@ This repository is private and carries no open-source licence. The code belongs 
 
 ## Rules that are never negotiable
 - **Preserve data.** Raw readings, offsets, units, timestamps and device information are stored separately and kept. Storage changes stay backward compatible; fields are added, never removed or renamed.
-- **Do not invent Bluetooth commands.** Every command comes from `lib/bosch_protocol.dart` and a captured, documented observation.
+- **Do not invent Bluetooth commands.** Every command comes from a device driver under `lib/devices/` (the Bosch commands are in `lib/devices/bosch_glm/bosch_protocol.dart`) and a captured, documented observation.
 - **The laser is only activated by an operator action.** Permanent Laser behaviour must keep working.
 - **Keep identity.** The application ID (`com.example.glm_measure`) and the signing identity do not change. The one planned exception is the move from the debug key to the release key ([docs/RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md)); after that move the release key never changes.
 - **Keep private material out of git.** No keys, passwords, Bluetooth device addresses, raw captures, bug reports, customer data or APKs.
