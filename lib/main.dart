@@ -316,6 +316,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
+            scrollable: true,
             title: const Text('Restore backup?'),
             content: Text(
               'Merge ${imported.history.length} readings and ${imported.inspections.length} inspections into this phone? Existing records are kept.',
@@ -465,8 +466,9 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                 spacing: 12,
                 children: [
                   Text('Measurement', style: theme.textTheme.headlineMedium),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+                  Wrap(
+                    spacing: 14,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       DropdownButton<String>(
                         value: unit,
@@ -478,14 +480,13 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                             ? null
                             : (u) => setState(() => unit = u!),
                       ),
-                      const SizedBox(width: 14),
                       DropdownButton<int>(
                         value: decimalPlaces,
                         items: [
                           for (var i = 0; i <= 6; i++)
                             DropdownMenuItem(
                               value: i,
-                              child: Text('$i decimals'),
+                              child: Text(i == 1 ? '1 decimal' : '$i decimals'),
                             ),
                         ],
                         onChanged: (i) =>
@@ -497,6 +498,14 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
               ),
               const SizedBox(height: 8),
               SegmentedButton<bool>(
+                style: const ButtonStyle(
+                  minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+                  shape: WidgetStatePropertyAll(
+                    RoundedRectangleBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(10)),
+                    ),
+                  ),
+                ),
                 showSelectedIcon: false,
                 segments: const [
                   ButtonSegment(
@@ -593,9 +602,10 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                   ),
                   decoration: InputDecoration(
                     labelText: 'Offset for new readings',
+                    floatingLabelBehavior: FloatingLabelBehavior.always,
+                    hintText: 'Optional',
                     suffixText: 'mm',
-                    helperText:
-                        'Check the mounting geometry and instrument reference. Blank saves raw distance.',
+                    helperText: 'Leave blank to save the raw distance.',
                     helperMaxLines: 4,
                     errorText: offset.text.isNotEmpty && !valid
                         ? 'Enter a finite, non-negative offset'
@@ -604,6 +614,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                   onChanged: (_) => setState(() {}),
                 ),
               ],
+              const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
@@ -628,7 +639,8 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                       style: theme.textTheme.titleMedium,
                     ),
                     subtitle: Text(
-                      '${reading.sourceLabel} · ${localStamp(reading.savedAt.toIso8601String())}',
+                      '${reading.sourceLabel}\n${localStamp(reading.savedAt.toIso8601String())}',
+                      style: theme.textTheme.bodySmall,
                     ),
                     trailing: ReadingMenu(
                       enabled: !savingHistory,
@@ -718,18 +730,30 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
     children: [
       Text('Devices', style: Theme.of(context).textTheme.headlineMedium),
       const SizedBox(height: 12),
-      const Text(
-        'Turn on tool Bluetooth and disconnect other measurement apps. Matching tools are checked when connecting.',
+      if (!session.connected && !session.bluetoothOff) ...[
+        const Text(
+          'Turn on Bluetooth on your tool and disconnect it from other measurement apps.',
+        ),
+        const SizedBox(height: 16),
+      ],
+      Row(
+        children: [
+          Icon(
+            session.connected ? Icons.bluetooth_connected : Icons.bluetooth,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              session.device == null
+                  ? 'Bosch-compatible tools'
+                  : toolName(session.device!),
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          ),
+        ],
       ),
-      const SizedBox(height: 12),
-      const Divider(),
-      const SizedBox(height: 8),
-      Text(
-        session.device == null
-            ? 'Bosch-compatible tools'
-            : toolName(session.device!),
-        style: Theme.of(context).textTheme.titleLarge,
-      ),
+      const SizedBox(height: 6),
       if (session.bluetoothOff)
         const Card(
           child: ListTile(
@@ -749,16 +773,18 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       if (!session.bluetoothOff)
         Wrap(
           spacing: 12,
+          runSpacing: 8,
           children: [
-            FilledButton.icon(
-              onPressed: session.busy || session.connected
-                  ? null
-                  : () => session.run(
-                      session.scanning ? session.stopScan : session.scan,
-                    ),
-              icon: const Icon(Icons.search),
-              label: Text(session.scanning ? 'Stop scan' : 'Scan'),
-            ),
+            if (!session.connected)
+              FilledButton.icon(
+                onPressed: session.busy
+                    ? null
+                    : () => session.run(
+                        session.scanning ? session.stopScan : session.scan,
+                      ),
+                icon: Icon(session.scanning ? Icons.stop : Icons.search),
+                label: Text(session.scanning ? 'Stop scan' : 'Scan'),
+              ),
             if (session.device != null)
               OutlinedButton(
                 onPressed: session.busy
@@ -772,6 +798,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
               ),
           ],
         ),
+      const SizedBox(height: 12),
       if (!session.bluetoothOff &&
           session.remembered != null &&
           session.device == null &&
@@ -780,22 +807,24 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
           child: ListTile(
             leading: const Icon(Icons.history),
             title: Text(toolName(session.remembered!)),
-            subtitle: const Text('Previously connected'),
-            trailing: TextButton(
-              onPressed: session.busy
-                  ? null
-                  : () => session.run(() async {
-                      await UniversalBle.requestPermissions(
-                        withAndroidFineLocation: false,
-                      );
-                      await connectTool(session.remembered!);
-                    }),
-              child: const Text('Reconnect'),
-            ),
+            subtitle: const Text('Previously connected · Tap to reconnect'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: session.busy
+                ? null
+                : () => session.run(() async {
+                    await UniversalBle.requestPermissions(
+                      withAndroidFineLocation: false,
+                    );
+                    await connectTool(session.remembered!);
+                  }),
           ),
         ),
-      if (session.scanning) const LinearProgressIndicator(),
-      const SizedBox(height: 16),
+      if (session.scanning)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 8),
+          child: LinearProgressIndicator(),
+        ),
+      const SizedBox(height: 8),
       if (!session.bluetoothOff &&
           session.scannedOnce &&
           !session.scanning &&
@@ -869,32 +898,52 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
           if (page == 3 || page == 0)
             ListenableBuilder(
               listenable: session,
-              builder: (context, _) => TextButton.icon(
-                onPressed: backingUp || session.busy ? null : openToolPicker,
-                icon: Icon(
-                  session.canPressMeasure
+              builder: (context, _) {
+                final label = session.bluetoothOff
+                    ? 'Bluetooth off'
+                    : session.requestPending
+                    ? 'Measuring'
+                    : session.canPressMeasure
+                    ? 'Ready'
+                    : session.scanning
+                    ? 'Scanning'
+                    : session.connected
+                    ? 'Connected'
+                    : session.status == 'Connecting'
+                    ? 'Connecting'
+                    : 'Connect tool';
+                final icon = Icon(
+                  session.bluetoothOff
+                      ? Icons.bluetooth_disabled
+                      : session.canPressMeasure
                       ? Icons.bluetooth_connected
                       : Icons.bluetooth,
-                  size: 18,
-                ),
-                label: Text(
-                  session.bluetoothOff
-                      ? 'Bluetooth off'
-                      : session.requestPending
-                      ? 'Measuring'
-                      : session.canPressMeasure
-                      ? 'Ready'
-                      : session.scanning
-                      ? 'Scanning'
-                      : session.connected
-                      ? 'Connected'
-                      : session.status == 'Connecting'
-                      ? 'Connecting'
-                      : 'Connect tool',
-                ),
-              ),
+                );
+                final connect = backingUp || session.busy
+                    ? null
+                    : openToolPicker;
+                final space =
+                    size.width -
+                    (compactLandscape ? 192 : 0) -
+                    (kDebugMode ? 48 : 0);
+                if (space <
+                    180 + MediaQuery.textScalerOf(context).scale(14) * 10) {
+                  return IconButton(
+                    tooltip: label,
+                    onPressed: connect,
+                    icon: icon,
+                    color: Theme.of(context).colorScheme.primary,
+                  );
+                }
+                return TextButton.icon(
+                  onPressed: connect,
+                  icon: icon,
+                  label: Text(label),
+                );
+              },
             ),
           PopupMenuButton<bool>(
+            icon: const Icon(Icons.folder_open_outlined),
             enabled: !backingUp,
             tooltip: 'Backup and restore',
             onSelected: backup,

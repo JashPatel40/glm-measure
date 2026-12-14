@@ -67,12 +67,26 @@ ThemeData instrumentTheme(Brightness brightness) {
     filledButtonTheme: FilledButtonThemeData(style: button),
     outlinedButtonTheme: OutlinedButtonThemeData(style: button),
     inputDecorationTheme: InputDecorationTheme(
+      errorMaxLines: 3,
+      helperMaxLines: 3,
       filled: true,
       fillColor: colors.surface,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
     ),
-    dialogTheme: DialogThemeData(shape: shape),
+    dialogTheme: DialogThemeData(
+      shape: shape,
+      backgroundColor: colors.surface,
+      titleTextStyle: text.titleLarge?.copyWith(
+        fontSize: 18,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      shape: shape,
+      color: colors.surface,
+      elevation: 4,
+    ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
       linearTrackColor: colors.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(4),

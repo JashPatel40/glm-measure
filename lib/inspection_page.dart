@@ -497,13 +497,14 @@ class InspectionPageState extends State<InspectionPage> {
       context: context,
       barrierDismissible: false,
       builder: (dialog) => AlertDialog(
+        scrollable: true,
         icon: const Icon(Icons.warning_amber_rounded),
         title: const Text('Verify negative clearance'),
         content: Text(
           'Blade ${attempt['blade']} / ${positionName(setup, attempt['position'])}\n'
           '${distanceText(laser.resultMm, inspectionUnit(setup))}\n\n'
           'The applied offset exceeds the measured distance. Check the offset and measurement. '
-          'Press OK to accept this signed reading for the inspection.',
+          'Accept only if the displayed negative clearance is correct.',
         ),
         actions: [
           TextButton(
@@ -512,7 +513,7 @@ class InspectionPageState extends State<InspectionPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('OK'),
+            child: const Text('Accept reading'),
           ),
         ],
       ),
@@ -659,6 +660,7 @@ class InspectionPageState extends State<InspectionPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Delete inspection?'),
         content: Text(
           'Delete "${inspection['name']}" and all its readings? This cannot be undone. Saved templates will remain.',
@@ -736,10 +738,10 @@ class InspectionPageState extends State<InspectionPage> {
     final result = await showDialog<Map<String, String>>(
       context: context,
       builder: (_) => ReadingFields(
-        title: 'Manual clearance · Blade $b / ${positionName(s, p)}',
+        title: 'Enter manual reading',
         unit: inspectionUnit(s),
         fields: {'Manual clearance': ''},
-        hint: 'Enter the measured clearance in ${inspectionUnit(s)}.',
+        hint: 'Blade $b · ${positionName(s, p)}',
         submitLabel: 'Save manual reading',
       ),
     );
@@ -832,65 +834,83 @@ class InspectionPageState extends State<InspectionPage> {
     final unit = inspectionUnit(s);
     final colors = t.colorScheme;
     final latestDevice = current.where((r) => r['laser'] != null).firstOrNull;
-    final latestManual = current
-        .where((r) => r['manualMm'] != null)
-        .firstOrNull;
-    Widget readingCard(Map<String, dynamic> r) => Card(
-      color: isNegative(r) ? t.colorScheme.errorContainer : null,
-      child: ListTile(
-        trailing: ReadingMenu(
-          enabled: !controlsLocked,
-          onSelected: (action) => changeAttempt(r, action),
-        ),
-        title: Text(
-          r['laser'] == null
-              ? 'Manual · ${distanceText(r['manualMm'], inspectionUnit(s))}'
-              : laserLabel(SavedMeasurement.fromJson(r['laser'])),
-          style: t.textTheme.titleMedium,
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (identical(r, latestDevice) || identical(r, latestManual))
-              Text(
-                identical(r, latestDevice)
-                    ? 'Current device result'
-                    : 'Current manual reference',
-                style: t.textTheme.labelMedium?.copyWith(color: colors.primary),
+    final latestManual = cell?.manual == null
+        ? null
+        : current.where((r) => r['manualMm'] != null).firstOrNull;
+    Widget readingCard(Setup r) {
+      final device = r['laser'] == null
+          ? null
+          : SavedMeasurement.fromJson(r['laser']);
+      final review =
+          device != null &&
+          device.resultMm < 0 &&
+          DateTime.tryParse(r['negativeVerifiedAt']?.toString() ?? '') == null;
+      final currentResult =
+          identical(r, latestDevice) || identical(r, latestManual);
+      final label = device == null
+          ? 'Manual'
+          : device.offsetMillimeters == null
+          ? 'Raw distance'
+          : 'Device clearance';
+      final value = device == null
+          ? distanceText(r['manualMm'], unit)
+          : laserLabel(device);
+      return Card(
+        color: review ? colors.errorContainer : null,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 4, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          currentResult ? '$label · Current' : label,
+                          style: t.textTheme.labelMedium?.copyWith(
+                            color: review
+                                ? colors.onErrorContainer
+                                : colors.primary,
+                          ),
+                        ),
+                        Text(value, style: t.textTheme.titleMedium),
+                      ],
+                    ),
+                  ),
+                  ReadingMenu(
+                    enabled: !controlsLocked,
+                    onSelected: (action) => changeAttempt(r, action),
+                  ),
+                ],
               ),
-            if (r['laser'] != null) ...[
-              Text(
-                SavedMeasurement.fromJson(r['laser']).offsetMillimeters == null
-                    ? 'Raw laser distance'
-                    : SavedMeasurement.fromJson(r['laser']).resultMm < 0
-                    ? (DateTime.tryParse(
-                                r['negativeVerifiedAt']?.toString() ?? '',
-                              ) !=
-                              null
-                          ? 'Verified negative clearance'
-                          : 'Negative clearance — awaiting verification')
-                    : 'Offset-adjusted reading',
-              ),
-              const SizedBox(height: 4),
-              Text(laserCalculation(SavedMeasurement.fromJson(r['laser']))),
-              if (isNegative(r) &&
-                  DateTime.tryParse(
-                        r['negativeVerifiedAt']?.toString() ?? '',
-                      ) ==
-                      null)
+              if (device != null &&
+                  (device.offsetMillimeters != null ||
+                      device.correctedMm != null))
+                Text(laserCalculation(device), style: t.textTheme.bodySmall),
+              if (review)
                 TextButton.icon(
                   onPressed: controlsLocked ? null : () => verifyNegative(r),
                   icon: const Icon(Icons.warning_amber_rounded),
-                  label: const Text('Review warning'),
+                  label: const Text('Review negative clearance'),
+                )
+              else if (device != null && device.resultMm < 0)
+                const Text('Verified negative clearance'),
+              const SizedBox(height: 4),
+              Text(
+                '${localStamp(r['at'])}${r['editedAt'] == null ? '' : ' · edited'}',
+                style: t.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
                 ),
+              ),
             ],
-            Text(
-              '${localStamp(r['at'])}${r['editedAt'] == null ? '' : ' · edited'}',
-            ),
-          ],
+          ),
         ),
-      ),
-    );
+      );
+    }
+
     final ordinal = (blade - 1) * count + position - 1;
     void move(int step) {
       final i = (ordinal + step) % summary.total;
@@ -920,14 +940,24 @@ class InspectionPageState extends State<InspectionPage> {
                 child: DropdownButton<int>(
                   isExpanded: true,
                   value: position,
+                  itemHeight: null,
+                  selectedItemBuilder: (context) => [
+                    for (var i = 1; i <= count; i++)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          positionName(s, i),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.textTheme.titleSmall,
+                        ),
+                      ),
+                  ],
                   items: [
                     for (var i = 1; i <= count; i++)
                       DropdownMenuItem(
                         value: i,
-                        child: Text(
-                          positionName(s, i),
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        child: Text(positionName(s, i)),
                       ),
                   ],
                   onChanged: controlsLocked
@@ -991,36 +1021,55 @@ class InspectionPageState extends State<InspectionPage> {
     final readings = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: valuePanel(
-                laser?.offsetMillimeters == null
-                    ? 'Device distance'
-                    : 'Device clearance',
-                laser?.resultMm,
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: valuePanel(
+                  laser == null
+                      ? (s['offsetMm'] == null
+                            ? 'Raw distance'
+                            : 'Device clearance')
+                      : laser.offsetMillimeters != null
+                      ? 'Device clearance'
+                      : laser.correctedMm == null
+                      ? 'Raw distance'
+                      : 'Corrected distance',
+                  laser?.resultMm,
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: valuePanel('Enter manual reading', manual, editable: true),
-            ),
-          ],
+              const SizedBox(width: 8),
+              Expanded(
+                child: valuePanel(
+                  'Enter manual reading',
+                  manual,
+                  editable: true,
+                ),
+              ),
+            ],
+          ),
         ),
-        if (laser != null)
+        if (laser != null &&
+            (laser.offsetMillimeters != null || laser.correctedMm != null))
           Padding(
-            padding: const EdgeInsets.only(top: 7),
+            padding: const EdgeInsets.only(top: 8),
             child: Text(
               [
-                'Raw ${distanceText(laser.rawMeters * 1000, unit)}',
+                'Raw distance ${distanceText(laser.rawMeters * 1000, unit)}',
                 if (laser.correctedMm != null)
                   'Corrected ${distanceText(laser.correctedMm, unit)}',
                 if (laser.offsetMillimeters != null)
-                  'Offset ${distanceText(laser.offsetMillimeters, unit)}'
-                else
-                  'No offset at capture',
+                  'Applied offset ${distanceText(laser.offsetMillimeters, unit)}',
               ].join('  ·  '),
+              style: t.textTheme.bodySmall,
+            ),
+          ),
+        if (laser != null && laser.offsetMillimeters == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'No offset applied to this reading',
               style: t.textTheme.bodySmall,
             ),
           ),
@@ -1036,21 +1085,16 @@ class InspectionPageState extends State<InspectionPage> {
           ),
         if (cell?.negativeVerified == true)
           const Text('Verified negative clearance'),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Auto-advance after measurement',
-                style: t.textTheme.bodyMedium,
-              ),
-            ),
-            Switch(
-              value: autoAdvance,
-              onChanged: controlsLocked || changingPreference
-                  ? null
-                  : setAutoAdvance,
-            ),
-          ],
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(
+            'Auto-advance after measurement',
+            style: t.textTheme.bodyMedium,
+          ),
+          value: autoAdvance,
+          onChanged: controlsLocked || changingPreference
+              ? null
+              : setAutoAdvance,
         ),
         if (preferenceFailed)
           Text(
@@ -1062,33 +1106,113 @@ class InspectionPageState extends State<InspectionPage> {
     final wide =
         MediaQuery.sizeOf(context).width >= 640 &&
         MediaQuery.sizeOf(context).height < 500;
+    final fieldDecoration = InputDecoration(
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      enabledBorder: OutlineInputBorder(
+        borderSide: BorderSide(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(10),
+      ),
+    );
+    final selectors = Row(
+      children: [
+        Expanded(
+          child: DropdownButtonFormField<int>(
+            key: ValueKey(blade),
+            initialValue: blade,
+            isExpanded: true,
+            decoration: fieldDecoration.copyWith(labelText: 'Blade'),
+            items: [
+              for (var i = 1; i <= blades; i++)
+                DropdownMenuItem(value: i, child: Text('$i')),
+            ],
+            onChanged: controlsLocked ? null : (i) => selectCell(i!, position),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: DropdownButtonFormField<String>(
+            key: ValueKey(unit),
+            initialValue: unit,
+            isExpanded: true,
+            decoration: fieldDecoration.copyWith(labelText: 'Unit'),
+            items: [
+              for (final u in inspectionUnits.keys)
+                DropdownMenuItem(value: u, child: Text(u)),
+            ],
+            onChanged: controlsLocked
+                ? null
+                : (u) async {
+                    if (u != null) await updateSession({'unit': u});
+                  },
+          ),
+        ),
+      ],
+    );
+    final offsetButton = Material(
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: InkWell(
+        onTap: controlsLocked ? null : () => setOffset(s),
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Inspection offset',
+                      style: t.textTheme.labelMedium?.copyWith(
+                        color: colors.primary,
+                      ),
+                    ),
+                    Text(
+                      s['offsetMm'] == null
+                          ? 'Off'
+                          : distanceText(s['offsetMm'], offsetUnit(s)),
+                      style: t.textTheme.titleSmall,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.edit_outlined, size: 18, color: colors.primary),
+            ],
+          ),
+        ),
+      ),
+    );
     final header = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            if (wide || MediaQuery.textScalerOf(context).scale(14) > 17)
-              IconButton(
-                tooltip: 'Inspections',
-                onPressed: controlsLocked
-                    ? null
-                    : () => setState(() => selected = null),
-                icon: const Icon(Icons.arrow_back),
-              )
-            else
-              TextButton.icon(
-                onPressed: controlsLocked
-                    ? null
-                    : () => setState(() => selected = null),
-                icon: const Icon(Icons.arrow_back, size: 18),
-                label: const Text('Inspections'),
+            IconButton(
+              tooltip: 'Inspections',
+              onPressed: controlsLocked
+                  ? null
+                  : () => setState(() => selected = null),
+              icon: const Icon(Icons.arrow_back),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(s['name'], style: t.textTheme.titleLarge),
+                  if (inspectionIdentity(s).isNotEmpty)
+                    Text(inspectionIdentity(s), style: t.textTheme.bodySmall),
+                ],
               ),
-            if (wide)
-              Expanded(child: Text(s['name'], style: t.textTheme.titleMedium))
-            else
-              const Spacer(),
+            ),
             PopupMenuButton<String>(
               tooltip: 'Inspection settings',
+              icon: const Icon(Icons.tune),
               enabled: !controlsLocked,
               itemBuilder: (_) => const [
                 PopupMenuItem(
@@ -1127,9 +1251,6 @@ class InspectionPageState extends State<InspectionPage> {
             ),
           ],
         ),
-        if (!wide) Text(s['name'], style: t.textTheme.headlineMedium),
-        if (inspectionIdentity(s).isNotEmpty)
-          Text(inspectionIdentity(s), style: t.textTheme.bodySmall),
         const SizedBox(height: 6),
         Row(
           children: [
@@ -1139,8 +1260,8 @@ class InspectionPageState extends State<InspectionPage> {
               ),
             ),
             const SizedBox(width: 12),
-            Flexible(
-              flex: 2,
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: wide ? 180 : 220),
               child: Text(
                 '${summary.measured} of ${summary.total} recorded',
                 style: t.textTheme.labelMedium,
@@ -1149,99 +1270,26 @@ class InspectionPageState extends State<InspectionPage> {
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<int>(
-                  isExpanded: true,
-                  value: blade,
-                  selectedItemBuilder: (context) => [
-                    for (var i = 1; i <= blades; i++)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text('Blade $i'),
-                        ),
-                      ),
-                  ],
-                  items: [
-                    for (var i = 1; i <= blades; i++)
-                      DropdownMenuItem(value: i, child: Text('Blade $i')),
-                  ],
-                  onChanged: controlsLocked
-                      ? null
-                      : (i) => selectCell(i!, position),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            SizedBox(
-              width: 100,
-              child: DropdownButtonFormField<String>(
-                key: ValueKey(unit),
-                initialValue: unit,
-                selectedItemBuilder: (context) => [
-                  for (final u in inspectionUnits.keys)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: FittedBox(fit: BoxFit.scaleDown, child: Text(u)),
-                    ),
-                ],
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Unit',
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 12,
-                  ),
-                ),
-                items: [
-                  for (final u in inspectionUnits.keys)
-                    DropdownMenuItem(value: u, child: Text(u)),
-                ],
-                onChanged: controlsLocked
-                    ? null
-                    : (u) async {
-                        if (u != null) await updateSession({'unit': u});
-                      },
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              flex: 2,
-              child: InkWell(
-                onTap: controlsLocked ? null : () => setOffset(s),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        'Inspection offset',
-                        style: t.textTheme.labelMedium?.copyWith(
-                          color: colors.primary,
-                        ),
-                      ),
-                      Text(
-                        s['offsetMm'] == null
-                            ? 'Raw distance · no offset'
-                            : '${distanceText(s['offsetMm'], offsetUnit(s))} for new captures',
-                        style: t.textTheme.bodySmall,
-                        textAlign: TextAlign.end,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
+        const SizedBox(height: 14),
+        LayoutBuilder(
+          builder: (context, box) {
+            final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+            if (box.maxWidth < 320 * scale) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [selectors, const SizedBox(height: 10), offsetButton],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(flex: 6, child: selectors),
+                const SizedBox(width: 8),
+                Expanded(flex: 5, child: offsetButton),
+              ],
+            );
+          },
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
       ],
     );
     final body = Column(
@@ -1277,7 +1325,11 @@ class InspectionPageState extends State<InspectionPage> {
             ),
           ],
         ),
-        if (current.isEmpty) const Text('Ready for your first reading'),
+        if (current.isEmpty)
+          Text(
+            'No readings for this position yet.',
+            style: t.textTheme.bodyMedium,
+          ),
         for (final r in current.take(attemptLimit)) readingCard(r),
         if (current.length > attemptLimit)
           TextButton(

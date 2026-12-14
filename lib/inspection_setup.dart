@@ -76,8 +76,10 @@ Future<Setup?> positionEditor(BuildContext context, Setup s, int p) async {
                 hintText: 'Position $p',
               ),
               maxLength: 80,
+              textInputAction: TextInputAction.next,
               onSaved: (v) => name = v!.trim(),
             ),
+            const SizedBox(height: 12),
             TextFormField(
               initialValue: angle,
               decoration: const InputDecoration(
@@ -229,7 +231,7 @@ class _TemplateState extends State<TemplateEditor> {
       child: Form(
         key: form,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -241,7 +243,7 @@ class _TemplateState extends State<TemplateEditor> {
               ),
               for (final key in ['machine', 'blades', 'positions', 'offsetMm'])
                 Padding(
-                  padding: const EdgeInsets.only(top: 12),
+                  padding: const EdgeInsets.only(top: 18),
                   child: TextFormField(
                     initialValue: config[key]?.toString() ?? '',
                     keyboardType: key == 'machine'
@@ -252,8 +254,11 @@ class _TemplateState extends State<TemplateEditor> {
                         'machine': 'Machine (optional)',
                         'blades': 'Blades',
                         'positions': 'Positions',
-                        'offsetMm': 'Default offset (mm, optional)',
+                        'offsetMm': 'Default offset (mm)',
                       }[key],
+                      helperText: key == 'offsetMm'
+                          ? 'Leave blank for raw distance.'
+                          : null,
                     ),
                     validator: (v) {
                       if (key == 'machine') return null;

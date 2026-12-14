@@ -328,7 +328,7 @@ void main() {
         '7.500',
       );
       await press('Save changes');
-      await wait('7.500 cm for new captures');
+      await wait('7.500 cm');
       await press('Capture new reading');
       expect(find.text('Save reading'), findsNothing);
       t.emitDistance(.089);
@@ -375,7 +375,7 @@ void main() {
       expect(second['labels']['1'], 'Feed');
       expect(second['offsetMm'], 75);
       expect(second['attempts'], isEmpty);
-      await press('Inspections');
+      await tap(find.byTooltip('Inspections'));
       await press('Start inspection');
       await press('Run A');
       await tester.enterText(find.byType(TextFormField).first, 'Run C');
@@ -387,14 +387,14 @@ void main() {
       await press('Save changes');
       await wait('Vessel A');
       expect(jsonDecode(file.readAsStringSync())[0]['project'], 'Vessel A');
-      await press('Inspections');
+      await tap(find.byTooltip('Inspections'));
       await press('Run A');
       await tap(find.byTooltip('Reading options'));
       await press('Edit reading');
       await tester.enterText(find.byType(TextFormField).at(1), '7.4');
       await press('Save changes');
       await wait('89.000 mm raw - 74.000 mm offset = 15.000 mm');
-      await press('Inspections');
+      await tap(find.byTooltip('Inspections'));
       await press('Run A');
       await tap(find.byTooltip('View report'));
       final report = tester.widget<InspectionReportPage>(

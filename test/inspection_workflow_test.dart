@@ -112,6 +112,85 @@ void main() {
   List attempts() => jsonDecode(file.readAsStringSync())[0]['attempts'] as List;
 
   testWidgets(
+    'raw distance is read-only and offset changes apply to future readings',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 800);
+      await open(tester, offset: null);
+      tool.emitDistance(.092);
+      await settleSave(tester);
+      final raw = find.text('Raw distance');
+      await tester.tap(raw);
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      expect(tool.writes, 0);
+      await tester.tap(find.text('Inspection offset'));
+      await tester.pumpAndSettle();
+      final field = find.byType(TextFormField);
+      final unit = find.byType(DropdownButtonFormField<String>).last;
+      expect(
+        tester.getRect(field).right + 8,
+        lessThanOrEqualTo(tester.getRect(unit).left),
+      );
+      await tester.enterText(field, '75');
+      await tester.tap(find.text('Save changes'));
+      await settleSave(tester);
+      expect(attempts().single['laser']['offsetMillimeters'], isNull);
+      tool.emitDistance(.092);
+      await settleSave(tester);
+      expect(attempts().last['laser']['offsetMillimeters'], 75);
+      expect(find.text('17.000 mm'), findsWidgets);
+      await tester.tap(find.textContaining('Raw distance 92.000 mm'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      await tester.tap(find.text('Inspection offset'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Clear offset'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save changes'));
+      await settleSave(tester);
+      expect(find.text('Off'), findsOneWidget);
+      expect(attempts().last['laser']['offsetMillimeters'], 75);
+      expect(history.rows.length, 2);
+    },
+  );
+
+  testWidgets(
+    'offset fields stay separate with large text, keyboard and validation',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.35;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(tester, brightness: Brightness.dark);
+      await tester.tap(find.text('Inspection offset'));
+      await tester.pumpAndSettle();
+      final field = find.byType(TextFormField);
+      final unit = find.byType(DropdownButtonFormField<String>).last;
+      await tester.enterText(field, '-1');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a non-negative distance'), findsOneWidget);
+      expect(
+        tester.getRect(field).bottom + 14,
+        lessThanOrEqualTo(tester.getRect(unit).top),
+      );
+      expect(find.text('Save changes').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      expect(field, findsOneWidget);
+      await tester.enterText(field, '0');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save changes'));
+      tester.view.resetViewInsets();
+      await settleSave(tester);
+      expect(jsonDecode(file.readAsStringSync())[0]['offsetMm'], 0);
+      expect(attempts(), isEmpty);
+      expect(tool.writes, 0);
+    },
+  );
+
+  testWidgets(
     'retakes keep precision, manual comparison, history and fixed action across restart',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -149,9 +228,19 @@ void main() {
       await tester.tap(find.text('Save manual reading'));
       await tester.pumpAndSettle();
       await settleSave(tester);
+      expect(find.textContaining('− manual   -0.077 mm'), findsOneWidget);
+      // A new laser reading clears the current manual reference.
       tool.emitDistance(.117);
       await settleSave(tester);
       expect(attempts().length, 4);
+      expect(find.textContaining('− manual'), findsNothing);
+      await tester.tap(find.text('Enter manual reading'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), '17.2');
+      await tester.tap(find.text('Save manual reading'));
+      await tester.pumpAndSettle();
+      await settleSave(tester);
+      expect(attempts().length, 5);
       expect(find.textContaining('− manual   -0.200 mm'), findsOneWidget);
       expect(tester.getTopLeft(button), top);
       expect(button.hitTestable(), findsOneWidget);
@@ -161,7 +250,7 @@ void main() {
       await open(tester, create: false);
       expect(state(tester).autoAdvance, isTrue);
       expect(find.textContaining('− manual   -0.200 mm'), findsOneWidget);
-      expect(attempts().length, 4);
+      expect(attempts().length, 5);
       expect(tool.writes, 0);
     },
   );

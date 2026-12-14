@@ -37,6 +37,7 @@ Future<bool> confirmReadingDeletion(
     await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('Delete this reading?'),
         content: Text(detail),
         actions: [
@@ -86,58 +87,57 @@ class _FieldsState extends State<ReadingFields> {
     scrollable: true,
     insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
     title: Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
-    content: SingleChildScrollView(
-      child: Form(
-        key: key,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (widget.hint != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(widget.hint!),
-              ),
-            for (final f in widget.fields.entries)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: TextFormField(
-                  initialValue: f.value,
-                  maxLength: widget.textOnly ? 80 : null,
-                  decoration: InputDecoration(
-                    labelText: f.key,
-                    suffixText: widget.textOnly
-                        ? null
-                        : (widget.fieldUnits[f.key] ?? widget.unit),
-                    border: const OutlineInputBorder(),
-                  ),
-                  keyboardType: widget.textOnly
-                      ? TextInputType.text
-                      : const TextInputType.numberWithOptions(decimal: true),
-                  validator: (input) {
-                    final v = input?.trim() ?? '';
-                    if (v.isEmpty)
-                      return widget.optional.contains(f.key)
-                          ? null
-                          : 'Required';
-                    final customError = widget.validateField?.call(f.key, v);
-                    if (customError != null) return customError;
-                    if (widget.textOnly) return null;
-                    final n = double.tryParse(v);
-                    return n != null &&
-                            n.isFinite &&
-                            n >= 0 &&
-                            toMillimeters(
-                              n,
-                              widget.fieldUnits[f.key] ?? widget.unit,
-                            ).isFinite
-                        ? null
-                        : 'Enter a finite, non-negative distance';
-                  },
-                  onSaved: (v) => values[f.key] = v!.trim(),
+    content: Form(
+      key: key,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.hint != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(widget.hint!),
+            ),
+          for (final f in widget.fields.entries)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: TextFormField(
+                initialValue: f.value,
+                textInputAction: f.key == widget.fields.keys.last
+                    ? TextInputAction.done
+                    : TextInputAction.next,
+                maxLength: widget.textOnly ? 80 : null,
+                decoration: InputDecoration(
+                  labelText: f.key,
+                  suffixText: widget.textOnly
+                      ? null
+                      : (widget.fieldUnits[f.key] ?? widget.unit),
+                  floatingLabelBehavior: FloatingLabelBehavior.always,
                 ),
+                keyboardType: widget.textOnly
+                    ? TextInputType.text
+                    : const TextInputType.numberWithOptions(decimal: true),
+                validator: (input) {
+                  final v = input?.trim() ?? '';
+                  if (v.isEmpty)
+                    return widget.optional.contains(f.key) ? null : 'Required';
+                  final customError = widget.validateField?.call(f.key, v);
+                  if (customError != null) return customError;
+                  if (widget.textOnly) return null;
+                  final n = double.tryParse(v);
+                  return n != null &&
+                          n.isFinite &&
+                          n >= 0 &&
+                          toMillimeters(
+                            n,
+                            widget.fieldUnits[f.key] ?? widget.unit,
+                          ).isFinite
+                      ? null
+                      : 'Enter a finite, non-negative distance';
+                },
+                onSaved: (v) => values[f.key] = v!.trim(),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     ),
     actions: [
