@@ -4,8 +4,12 @@ updates:
   # Dependabot proposes each bump as its own pull request so it can be tested.
   # A universal_ble bump changes Bluetooth behaviour: it needs the hardware
   # validation in docs/HARDWARE_TESTING.md before merging.
+  #
+  # Every ecosystem opens its pull requests into develop, the integration
+  # branch (see docs/GIT_WORKFLOW.md), not into main.
   - package-ecosystem: pub
     directory: /
+    target-branch: develop
     schedule:
       interval: weekly
       day: monday
@@ -15,6 +19,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    target-branch: develop
     schedule:
       interval: monthly
     commit-message:
@@ -22,8 +27,16 @@ updates:
 
   - package-ecosystem: gradle
     directory: /android
+    target-branch: develop
     schedule:
       interval: monthly
     open-pull-requests-limit: 2
     commit-message:
       prefix: build(deps)
+    # The Android Gradle plugin and the Kotlin plugin are versioned together
+    # with Flutter. A stand-alone bump broke the build (Dependabot pull request
+    # for com.android.application 9.5.3, 10 Dec 2026), so they are skipped here
+    # and upgraded deliberately with Flutter instead.
+    ignore:
+      - dependency-name: com.android.application
+      - dependency-name: org.jetbrains.kotlin.android
