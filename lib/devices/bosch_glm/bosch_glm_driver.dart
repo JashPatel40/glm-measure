@@ -12,6 +12,9 @@ import 'bosch_protocol.dart';
 class BoschGlmDriver extends DeviceDriver {
   const BoschGlmDriver();
 
+  @override
+  String get id => 'bosch-glm';
+
   static final _name = RegExp(r'\bGLM\s*\d', caseSensitive: false);
 
   @override

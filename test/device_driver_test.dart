@@ -18,6 +18,9 @@ class FakeDriver extends DeviceDriver {
   const FakeDriver();
 
   @override
+  String get id => 'fake';
+
+  @override
   bool matchesName(String? name) => (name ?? '').startsWith('FAKE');
 
   @override
@@ -49,6 +52,7 @@ void main() {
     const driver = BoschGlmDriver();
 
     test('identifiers and commands are the captured ones', () {
+      expect(driver.id, 'bosch-glm');
       expect(driver.serviceUuid, boschService);
       expect(driver.dataCharacteristicUuid, boschData);
       expect(driver.enableReadingsCommand, enableReadings);

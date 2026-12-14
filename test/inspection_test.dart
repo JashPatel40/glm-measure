@@ -125,6 +125,24 @@ void main() {
     );
     expect(old.sourceLabel, contains('older reading'));
   });
+  test('driver id round-trips and stays absent on older readings', () {
+    final tagged = SavedMeasurement(
+      savedAt: DateTime.utc(2026, 12, 10),
+      rawMeters: .5,
+      offsetMillimeters: null,
+      unit: 'mm',
+      driver: 'bosch-glm',
+    );
+    expect(SavedMeasurement.fromJson(tagged.toJson()).driver, 'bosch-glm');
+    final legacy = SavedMeasurement.fromJson({
+      'savedAt': '2026-01-01T00:00:00.000Z',
+      'rawMeters': 0.125,
+      'offsetMillimeters': null,
+      'unit': 'mm',
+    });
+    expect(legacy.driver, isNull);
+    expect(legacy.toJson().containsKey('driver'), isFalse);
+  });
   test(
     'history keeps legacy readings and device metadata through saves',
     () async {
@@ -333,6 +351,7 @@ void main() {
       expect(first['attempts'].length, 1);
       expect(first['attempts'][0]['laser']['rawMeters'], .089);
       expect(first['attempts'][0]['laser']['offsetMillimeters'], 75);
+      expect(first['attempts'][0]['laser']['driver'], 'bosch-glm');
       await tap(find.byTooltip('Inspection settings'));
       await press('Save setup as template');
       await tester.enterText(find.byType(TextFormField).first, 'Inlet survey');

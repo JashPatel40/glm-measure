@@ -12,6 +12,7 @@ class SavedMeasurement {
     this.correctedMm,
     this.deviceId,
     this.deviceName,
+    this.driver,
     this.source,
     this.id,
     this.inspectionId,
@@ -24,6 +25,9 @@ class SavedMeasurement {
 
   final double? correctedMm;
   final String? deviceId, deviceName;
+
+  /// Id of the device driver that took the reading. Null on older readings.
+  final String? driver;
   final String? source;
   final String? id, inspectionId;
   String get sourceLabel => source ?? 'Source not recorded (older reading)';
@@ -40,6 +44,7 @@ class SavedMeasurement {
         correctedMm: (json['correctedMm'] as num?)?.toDouble(),
         deviceId: json['deviceId'] as String?,
         deviceName: json['deviceName'] as String?,
+        driver: json['driver'] as String?,
         source: json['source'] as String?,
         id: json['id'] as String?,
         inspectionId: json['inspectionId'] as String?,
@@ -53,6 +58,7 @@ class SavedMeasurement {
     if (correctedMm != null) 'correctedMm': correctedMm,
     if (deviceId != null) 'deviceId': deviceId,
     if (deviceName != null) 'deviceName': deviceName,
+    if (driver != null) 'driver': driver,
     if (source != null) 'source': source,
     if (id != null) 'id': id,
     if (inspectionId != null) 'inspectionId': inspectionId,

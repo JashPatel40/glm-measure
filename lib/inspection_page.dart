@@ -99,6 +99,7 @@ class InspectionPageState extends State<InspectionPage> {
           rawMeters: tool.lastMeters!,
           deviceId: tool.lastDeviceId,
           deviceName: tool.device?.name,
+          driver: tool.driver.id,
           offsetMillimeters: editingOffset
               ? null
               : (s['offsetMm'] as num?)?.toDouble(),
@@ -137,6 +138,7 @@ class InspectionPageState extends State<InspectionPage> {
         rawMeters: tool.lastMeters!,
         deviceId: tool.lastDeviceId,
         deviceName: tool.device?.name,
+        driver: tool.driver.id,
         offsetMillimeters: (s['offsetMm'] as num?)?.toDouble(),
         unit: inspectionUnit(s),
       ).toJson(),
@@ -679,6 +681,7 @@ class InspectionPageState extends State<InspectionPage> {
             rawMeters: r.meters,
             deviceId: r.deviceId,
             deviceName: widget.tool.device?.name,
+            driver: widget.tool.driver.id,
             offsetMillimeters: offset,
             unit: inspectionUnit(sessions![index]),
           ).toJson(),
