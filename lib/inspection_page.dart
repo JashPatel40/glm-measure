@@ -8,7 +8,8 @@ import 'inspection_report.dart';
 import 'measurement_history.dart';
 import 'json_storage.dart';
 import 'dart:io';
-import 'dart:math' as math;
+import 'instrument_theme.dart';
+import 'position_diagram.dart';
 
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
@@ -21,8 +22,10 @@ class InspectionPage extends StatefulWidget {
     required this.tool,
     required this.onConnect,
     this.onHistoryReading,
+    this.historyConfirmation,
   });
   final File? storageFile;
+  final Future<bool> Function(SavedMeasurement)? historyConfirmation;
   final bool active;
   final Diagnostics tool;
   final VoidCallback onConnect;
@@ -43,7 +46,6 @@ class InspectionPageState extends State<InspectionPage> {
   int seenReading = 0;
   bool savingCapture = false;
   int attemptLimit = 20;
-  final queuedCaptures = <({Map<String, dynamic> attempt, int index})>[];
 
   String captureStatus = '';
   Map<String, dynamic>? pendingAttempt;
@@ -76,83 +78,159 @@ class InspectionPageState extends State<InspectionPage> {
     super.dispose();
   }
 
-  void onToolReading() {
-    final tool = widget.tool;
-    if (tool.readingRevision == seenReading) return;
-    seenReading = tool.readingRevision;
-    if (mounted &&
-        selected != null &&
-        sessions != null &&
-        (widget.active || capturing) &&
-        tool.lastMeters != null &&
-        tool.receivedAt != null &&
-        tool.lastDeviceId == tool.device?.deviceId &&
-        (capturing ||
-            editingOffset ||
-            ModalRoute.of(context)?.isCurrent == true)) {
-      final s = sessions![selected!];
-      widget.onHistoryReading?.call(
-        SavedMeasurement(
-          savedAt: tool.receivedAt!,
-          id: newRecordId(),
-          inspectionId: inspectionId(s),
-          rawMeters: tool.lastMeters!,
-          deviceId: tool.lastDeviceId,
-          deviceName: tool.device?.name,
-          driver: tool.driver.id,
-          offsetMillimeters: editingOffset
-              ? null
-              : (s['offsetMm'] as num?)?.toDouble(),
-          unit: editingOffset ? offsetUnit(s) : inspectionUnit(s),
-          source: editingOffset
-              ? 'Inspect · ${s['name']} · Offset'
-              : 'Inspect · ${s['name']} · Blade $blade · ${positionName(s, position)}',
-        ),
-      );
+  bool autoAdvance = false;
+  bool changingPreference = false;
+  bool preferenceFailed = false;
+  int? pendingConnection;
+  Future<bool>? pendingHistory;
+  final queuedCaptures =
+      <({Setup attempt, int index, int connection, Future<bool>? history})>[];
+
+  Future<void> setAutoAdvance(bool value) async {
+    if (changingPreference || controlsLocked) return;
+    setState(() => changingPreference = true);
+    try {
+      await writeJsonRows(preferenceFile, [
+        {'autoAdvance': value},
+      ]);
+      if (mounted)
+        setState(() {
+          autoAdvance = value;
+          preferenceFailed = false;
+        });
+    } catch (_) {
+      if (mounted) setState(() => preferenceFailed = true);
+    } finally {
+      if (mounted) setState(() => changingPreference = false);
     }
-    // Consume every revision, but assign only fresh readings while this inspection
-    // is visible. Phone-triggered captures already have their own completion path.
-    if (!mounted ||
-        !widget.active ||
-        capturing ||
-        selected == null ||
-        sessions == null ||
-        ModalRoute.of(context)?.isCurrent == false ||
-        (WidgetsBinding.instance.lifecycleState != null &&
-            WidgetsBinding.instance.lifecycleState !=
-                AppLifecycleState.resumed) ||
-        !tool.canPressMeasure ||
-        tool.lastMeters == null ||
-        tool.receivedAt == null ||
-        tool.lastDeviceId != tool.device?.deviceId)
-      return;
-    final index = selected!, s = sessions![index];
-    final attempt = <String, dynamic>{
-      'id': newRecordId(),
-      'blade': blade,
-      'position': position,
-      'deviceId': tool.lastDeviceId,
-      'at': tool.receivedAt!.toUtc().toIso8601String(),
-      'laser': SavedMeasurement(
-        savedAt: tool.receivedAt!,
-        rawMeters: tool.lastMeters!,
-        deviceId: tool.lastDeviceId,
-        deviceName: tool.device?.name,
-        driver: tool.driver.id,
-        offsetMillimeters: (s['offsetMm'] as num?)?.toDouble(),
-        unit: inspectionUnit(s),
-      ).toJson(),
-    };
-    stageAttempt(s, attempt);
+  }
+
+  File get preferenceFile => File('${file.path}.preferences.json');
+
+  void selectCell(int b, int p) {
+    if (controlsLocked) return;
+    setState(() {
+      blade = b;
+      position = p;
+      attemptLimit = 20;
+      captureStatus = '';
+    });
+  }
+
+  void enqueue(Setup attempt, int index, {Future<bool>? history}) {
+    stageAttempt(sessions![index], attempt);
+    final connection = widget.tool.connectionRevision;
     setState(() {
       if (pendingAttempt == null) {
         pendingAttempt = attempt;
         pendingIndex = index;
+        pendingConnection = connection;
+        pendingHistory = history;
       } else {
-        queuedCaptures.add((attempt: attempt, index: index));
+        queuedCaptures.add((
+          attempt: attempt,
+          index: index,
+          connection: connection,
+          history: history,
+        ));
       }
     });
     saveCapture();
+  }
+
+  void onToolReading() {
+    final tool = widget.tool;
+    if (tool.readingRevision == seenReading) return;
+    seenReading = tool.readingRevision;
+    final index = selected;
+    final raw = tool.lastMeters;
+    final at = tool.receivedAt;
+    if (!mounted ||
+        index == null ||
+        sessions == null ||
+        raw == null ||
+        at == null ||
+        tool.lastDeviceId != tool.device?.deviceId ||
+        !tool.canPressMeasure ||
+        tool.assignmentPaused ||
+        tool.bluetoothOff)
+      return;
+    // Only the initiating workflow may claim a phone request. Physical events
+    // belong to the visible cell, never a covered route or a hidden tab.
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    final visible =
+        ModalRoute.of(context)?.isCurrent == true &&
+        (lifecycle == null || lifecycle == AppLifecycleState.resumed);
+    if (!capturing &&
+        (!widget.active ||
+            (!editingOffset && (tool.requestPending || !visible)))) {
+      return;
+    }
+    final s = sessions![index];
+    final reading = SavedMeasurement(
+      id: newRecordId(),
+      savedAt: at,
+      rawMeters: raw,
+      inspectionId: inspectionId(s),
+      deviceId: tool.lastDeviceId,
+      deviceName: tool.device?.name,
+      driver: tool.driver.id,
+      offsetMillimeters: editingOffset
+          ? null
+          : (s['offsetMm'] as num?)?.toDouble(),
+      unit: editingOffset ? offsetUnit(s) : inspectionUnit(s),
+      source: editingOffset
+          ? 'Inspect · ${s['name']} · Offset'
+          : 'Inspect · ${s['name']} · Blade $blade · ${positionName(s, position)}',
+    );
+    widget.onHistoryReading?.call(reading);
+    if (editingOffset) return;
+    enqueue(
+      {
+        'id': reading.id,
+        'blade': blade,
+        'position': position,
+        'deviceId': tool.lastDeviceId,
+        'at': at.toUtc().toIso8601String(),
+        'laser': reading.toJson(),
+      },
+      index,
+      history: widget.historyConfirmation?.call(reading),
+    );
+  }
+
+  void advanceAfterSave(int index, Setup attempt, int? connection) {
+    if (!autoAdvance ||
+        changingPreference ||
+        !widget.active ||
+        selected != index ||
+        !widget.tool.canPressMeasure ||
+        widget.tool.bluetoothOff ||
+        widget.tool.connectionRevision != connection ||
+        attempt['laser'] == null ||
+        attempt['blade'] != blade ||
+        attempt['position'] != position ||
+        pendingAttempt != null ||
+        ModalRoute.of(context)?.isCurrent != true)
+      return;
+    final summary = summaryFor(sessions![index]);
+    final cell = summary.cells[(blade, position)];
+    if (cell == null ||
+        cell.clearance == null ||
+        cell.attempts.last['id'] != attempt['id']) {
+      return;
+    }
+    final next = summary.nextPending(blade, position);
+    if (next != null) {
+      blade = next.$1;
+      position = next.$2;
+      attemptLimit = 20;
+      captureStatus += ' · Advanced to B$blade / P$position';
+    } else {
+      captureStatus += summary.complete
+          ? ' · All positions recorded'
+          : ' · End of sequence';
+    }
   }
 
   Future<void> saveCapture() async {
@@ -170,20 +248,32 @@ class InspectionPageState extends State<InspectionPage> {
               attempt,
           ],
         };
+        final connection = pendingConnection;
+        final confirmation = pendingHistory;
         final saved = await persist(rows, index);
+        final historySaved =
+            saved && (confirmation == null || await confirmation);
         if (!mounted) return;
         setState(() {
           if (saved) {
             if (queuedCaptures.isEmpty) {
               pendingAttempt = null;
               pendingIndex = null;
+              pendingConnection = null;
+              pendingHistory = null;
             } else {
               final next = queuedCaptures.removeAt(0);
               pendingAttempt = next.attempt;
               pendingIndex = next.index;
+              pendingConnection = next.connection;
+              pendingHistory = next.history;
             }
             captureStatus =
                 'Saved to Blade ${attempt['blade']} / ${positionName(s, attempt['position'])}';
+            if (!historySaved) {
+              captureStatus =
+                  'Inspection recorded · History copy pending. Retry in History.';
+            }
           } else {
             captureStatus =
                 'Reading received, but saving failed. Tap Retry save.';
@@ -195,6 +285,9 @@ class InspectionPageState extends State<InspectionPage> {
             selected == index &&
             ModalRoute.of(context)?.isCurrent == true) {
           await verifyNegative(attempt);
+        }
+        if (mounted && historySaved && autoAdvance) {
+          setState(() => advanceAfterSave(index, attempt, connection));
         }
       }
     } finally {
@@ -223,6 +316,13 @@ class InspectionPageState extends State<InspectionPage> {
             '${(await getApplicationDocumentsDirectory()).path}/anfd-inspections-v1.json',
           );
       templateFile = File('${file.path}.templates.json');
+      try {
+        final settings = await readJsonRows(preferenceFile);
+        autoAdvance =
+            settings.isNotEmpty && settings.first['autoAdvance'] == true;
+      } catch (_) {
+        preferenceFailed = true;
+      }
       final loadedTemplates = await readJsonRows(templateFile);
       final rows = await readJsonRows(file);
       final pending = pendingRecords(file);
@@ -276,10 +376,11 @@ class InspectionPageState extends State<InspectionPage> {
         });
       return true;
     } catch (_) {
-      if (mounted)
+      if (mounted && (!savingCapture || pendingAttempt == null)) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Could not save. Please retry.')),
         );
+      }
       return false;
     } finally {
       if (mounted) {
@@ -477,11 +578,19 @@ class InspectionPageState extends State<InspectionPage> {
       }
       rows[index] = changed;
     }
-    if (mounted) await updateSession({'attempts': rows});
+    if (mounted) {
+      captureStatus = '';
+      await updateSession({'attempts': rows});
+    }
   }
 
+  // A saved edit replaces the session map. BLE status updates reuse it.
+  final summaries = Expando<InspectionSummary>();
+  InspectionSummary summaryFor(Setup s) =>
+      summaries[s] ??= InspectionSummary(s);
+
   Widget inspectionCard(Map<String, dynamic> s, int index) {
-    final summary = InspectionSummary(s);
+    final summary = summaryFor(s);
     final status = summary.complete ? 'Complete' : 'In progress';
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -490,11 +599,12 @@ class InspectionPageState extends State<InspectionPage> {
             ? null
             : () => setState(() {
                 selected = index;
+                captureStatus = '';
                 blade = 1;
                 position = 1;
               }),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.fromLTRB(14, 4, 10, 2),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -515,6 +625,7 @@ class InspectionPageState extends State<InspectionPage> {
                     ? null
                     : () => setState(() {
                         selected = index;
+                        captureStatus = '';
                         blade = 1;
                         position = 1;
                       }),
@@ -605,6 +716,7 @@ class InspectionPageState extends State<InspectionPage> {
     if (info == null || !mounted) return;
     blade = 1;
     position = 1;
+    captureStatus = '';
     await persist([
       {
         ...config,
@@ -632,7 +744,6 @@ class InspectionPageState extends State<InspectionPage> {
       ),
     );
     if (result == null || !mounted) return;
-    final original = sessions![index];
     final attempt = <String, dynamic>{
       'id': newRecordId(),
       'blade': b,
@@ -643,64 +754,34 @@ class InspectionPageState extends State<InspectionPage> {
       ),
       'at': DateTime.now().toUtc().toIso8601String(),
     };
-    stageAttempt(original, attempt);
-    setState(() {
-      pendingAttempt = attempt;
-      pendingIndex = index;
-    });
-    await saveCapture();
+    enqueue(attempt, index);
   }
 
   Future<void> capture() async {
-    if (controlsLocked) return;
+    if (controlsLocked || widget.tool.busy) return;
     if (!widget.tool.canPressMeasure) {
       widget.onConnect();
       return;
     }
-    final index = selected!, b = blade, p = position;
-    final offset = (sessions![index]['offsetMm'] as num?)?.toDouble();
     setState(() {
       capturing = true;
       captureStatus =
-          'Measuring Blade $b / ${positionName(sessions![index], p)}…';
+          'Measuring Blade $blade / ${positionName(sessions![selected!], position)}…';
     });
     try {
-      final r = await widget.tool.requestMeasurement();
-      if (!mounted) return;
-      setState(() {
-        capturing = false;
-        pendingIndex = index;
-        pendingAttempt = {
-          'id': newRecordId(),
-          'blade': b,
-          'position': p,
-          'deviceId': r.deviceId,
-          'at': r.at.toUtc().toIso8601String(),
-          'laser': SavedMeasurement(
-            savedAt: r.at,
-            rawMeters: r.meters,
-            deviceId: r.deviceId,
-            deviceName: widget.tool.device?.name,
-            driver: widget.tool.driver.id,
-            offsetMillimeters: offset,
-            unit: inspectionUnit(sessions![index]),
-          ).toJson(),
-        };
-        captureStatus =
-            'Received ${decimalNumber(r.meters * 1000)} mm. Saving…';
-      });
-      stageAttempt(sessions![index], pendingAttempt!);
-      await saveCapture();
+      // The revision listener stages the result, including synchronous replies.
+      await widget.tool.requestMeasurement();
     } on MeasurementCancelled {
       if (mounted) setState(() => captureStatus = 'Capture cancelled.');
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => captureStatus = e
               .toString()
               .replaceFirst('Bad state: ', '')
               .replaceFirst('TimeoutException: ', ''),
         );
+      }
       widget.tool.record('Capture failed: $e');
     } finally {
       if (mounted) setState(() => capturing = false);
@@ -718,18 +799,18 @@ class InspectionPageState extends State<InspectionPage> {
         trailing: TextButton(onPressed: load, child: const Text('Retry')),
       );
     if (sessions == null) return const LinearProgressIndicator();
-    if (selected == null)
-      return Column(
+    if (selected == null) {
+      final list = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('ANFD inspections', style: t.textTheme.headlineMedium),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           FilledButton.icon(
             onPressed: controlsLocked ? null : create,
             icon: const Icon(Icons.add),
             label: const Text('Start inspection'),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           if (sessions!.isEmpty)
             const Text(
               'Choose a setup to capture Bosch readings by blade and position.',
@@ -738,20 +819,22 @@ class InspectionPageState extends State<InspectionPage> {
             inspectionCard(sessions![i], i),
         ],
       );
+      return scrollBody(list);
+    }
     final s = sessions![selected!],
         count = s['positions'] as int,
         blades = s['blades'] as int;
-    final attempts = s['attempts'] as List;
-    final summary = InspectionSummary(s);
-    final cells = summary.cells.entries
-        .where((e) => e.value.measured)
-        .map((e) => e.key)
-        .toSet();
-    final current = attempts
-        .where((r) => r['blade'] == blade && r['position'] == position)
-        .toList()
-        .reversed;
-    final delta = summary.cells[(blade, position)]?.difference;
+    final summary = summaryFor(s);
+    final cell = summary.cells[(blade, position)];
+    final current = cell?.attempts.reversed ?? const <Setup>[];
+    final delta = cell?.difference;
+    final laser = cell?.laser;
+    final unit = inspectionUnit(s);
+    final colors = t.colorScheme;
+    final latestDevice = current.where((r) => r['laser'] != null).firstOrNull;
+    final latestManual = current
+        .where((r) => r['manualMm'] != null)
+        .firstOrNull;
     Widget readingCard(Map<String, dynamic> r) => Card(
       color: isNegative(r) ? t.colorScheme.errorContainer : null,
       child: ListTile(
@@ -763,24 +846,38 @@ class InspectionPageState extends State<InspectionPage> {
           r['laser'] == null
               ? 'Manual · ${distanceText(r['manualMm'], inspectionUnit(s))}'
               : laserLabel(SavedMeasurement.fromJson(r['laser'])),
-          style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+          style: t.textTheme.titleMedium,
         ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (identical(r, latestDevice) || identical(r, latestManual))
+              Text(
+                identical(r, latestDevice)
+                    ? 'Current device result'
+                    : 'Current manual reference',
+                style: t.textTheme.labelMedium?.copyWith(color: colors.primary),
+              ),
             if (r['laser'] != null) ...[
               Text(
                 SavedMeasurement.fromJson(r['laser']).offsetMillimeters == null
                     ? 'Raw laser distance'
                     : SavedMeasurement.fromJson(r['laser']).resultMm < 0
-                    ? (r['negativeVerifiedAt'] is String
+                    ? (DateTime.tryParse(
+                                r['negativeVerifiedAt']?.toString() ?? '',
+                              ) !=
+                              null
                           ? 'Verified negative clearance'
                           : 'Negative clearance — awaiting verification')
                     : 'Offset-adjusted reading',
               ),
               const SizedBox(height: 4),
               Text(laserCalculation(SavedMeasurement.fromJson(r['laser']))),
-              if (isNegative(r) && r['negativeVerifiedAt'] == null)
+              if (isNegative(r) &&
+                  DateTime.tryParse(
+                        r['negativeVerifiedAt']?.toString() ?? '',
+                      ) ==
+                      null)
                 TextButton.icon(
                   onPressed: controlsLocked ? null : () => verifyNegative(r),
                   icon: const Icon(Icons.warning_amber_rounded),
@@ -794,30 +891,206 @@ class InspectionPageState extends State<InspectionPage> {
         ),
       ),
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final ordinal = (blade - 1) * count + position - 1;
+    void move(int step) {
+      final i = (ordinal + step) % summary.total;
+      selectCell(i ~/ count + 1, i % count + 1);
+    }
+
+    final diagram = Column(
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: controlsLocked
-                ? null
-                : () => setState(() => selected = null),
-            icon: const Icon(Icons.arrow_back),
-            label: const Text('Inspections'),
-          ),
+        PositionDiagram(
+          summary: summary,
+          blade: blade,
+          position: position,
+          onSelect: controlsLocked ? null : (i) => selectCell(blade, i),
+          onEdit: controlsLocked ? null : (i) => renamePosition(s, i),
         ),
         Row(
           children: [
-            Expanded(child: Text(s['name'], style: t.textTheme.headlineMedium)),
+            IconButton(
+              tooltip: 'Previous cell',
+              onPressed: controlsLocked || summary.total == 1
+                  ? null
+                  : () => move(-1),
+              icon: const Icon(Icons.chevron_left),
+            ),
+            Expanded(
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<int>(
+                  isExpanded: true,
+                  value: position,
+                  items: [
+                    for (var i = 1; i <= count; i++)
+                      DropdownMenuItem(
+                        value: i,
+                        child: Text(
+                          positionName(s, i),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: controlsLocked
+                      ? null
+                      : (i) => selectCell(blade, i!),
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: controlsLocked || summary.total == 1
+                  ? null
+                  : () => move(1),
+              child: const Text('Next cell'),
+            ),
+          ],
+        ),
+      ],
+    );
+    final manual = cell?.manual;
+    final needsReview =
+        laser != null && laser.resultMm < 0 && cell?.negativeVerified != true;
+    Widget valuePanel(String label, double? mm, {bool editable = false}) =>
+        Material(
+          color: editable ? colors.surface : instrumentInk,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(
+              color: editable ? colors.outlineVariant : instrumentInk,
+            ),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: editable && !controlsLocked ? recordManual : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: t.textTheme.labelMedium?.copyWith(
+                      color: editable ? colors.primary : instrumentMint,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      mm == null ? '—' : distanceText(mm, unit),
+                      style: numericStyle.copyWith(
+                        fontSize: 23,
+                        color: editable ? colors.onSurface : Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+    final readings = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: valuePanel(
+                laser?.offsetMillimeters == null
+                    ? 'Device · raw'
+                    : 'Device · clearance',
+                laser?.resultMm,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: valuePanel('Enter manual reading', manual, editable: true),
+            ),
+          ],
+        ),
+        if (laser != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 7),
+            child: Text(
+              [
+                'Raw ${distanceText(laser.rawMeters * 1000, unit)}',
+                if (laser.correctedMm != null)
+                  'Corrected ${distanceText(laser.correctedMm, unit)}',
+                if (laser.offsetMillimeters != null)
+                  'Offset ${distanceText(laser.offsetMillimeters, unit)}'
+                else
+                  'No offset at capture',
+              ].join('  ·  '),
+              style: t.textTheme.bodySmall,
+            ),
+          ),
+        if (delta != null)
+          Text(
+            'Device − manual   ${delta > 0 ? "+" : ""}${distanceText(delta, unit)}',
+            style: t.textTheme.titleSmall,
+          ),
+        if (needsReview)
+          Text(
+            'Negative clearance · review before use',
+            style: TextStyle(color: colors.error),
+          ),
+        if (cell?.negativeVerified == true)
+          const Text('Verified negative clearance'),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Auto-advance after measurement',
+                style: t.textTheme.bodyMedium,
+              ),
+            ),
+            Switch(
+              value: autoAdvance,
+              onChanged: controlsLocked || changingPreference
+                  ? null
+                  : setAutoAdvance,
+            ),
+          ],
+        ),
+        if (preferenceFailed)
+          Text(
+            'Could not load or save auto-advance. Check the switch and try again.',
+            style: TextStyle(color: colors.error),
+          ),
+      ],
+    );
+    final wide =
+        MediaQuery.sizeOf(context).width >= 640 &&
+        MediaQuery.sizeOf(context).height < 500;
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            if (wide || MediaQuery.textScalerOf(context).scale(14) > 17)
+              IconButton(
+                tooltip: 'Inspections',
+                onPressed: controlsLocked
+                    ? null
+                    : () => setState(() => selected = null),
+                icon: const Icon(Icons.arrow_back),
+              )
+            else
+              TextButton.icon(
+                onPressed: controlsLocked
+                    ? null
+                    : () => setState(() => selected = null),
+                icon: const Icon(Icons.arrow_back, size: 18),
+                label: const Text('Inspections'),
+              ),
+            if (wide)
+              Expanded(child: Text(s['name'], style: t.textTheme.titleMedium))
+            else
+              const Spacer(),
             PopupMenuButton<String>(
               tooltip: 'Inspection settings',
               enabled: !controlsLocked,
               itemBuilder: (_) => const [
-                PopupMenuItem(
-                  value: 'delete',
-                  child: Text('Delete inspection'),
-                ),
                 PopupMenuItem(
                   value: 'edit',
                   child: Text('Edit inspection details'),
@@ -825,6 +1098,10 @@ class InspectionPageState extends State<InspectionPage> {
                 PopupMenuItem(
                   value: 'template',
                   child: Text('Save setup as template'),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Text('Delete inspection'),
                 ),
               ],
               onSelected: (v) async {
@@ -850,300 +1127,164 @@ class InspectionPageState extends State<InspectionPage> {
             ),
           ],
         ),
-        if (inspectionIdentity(s).isNotEmpty) Text(inspectionIdentity(s)),
-        const SizedBox(height: 16),
-        LinearProgressIndicator(value: cells.length / (blades * count)),
-        Text('${cells.length} of ${blades * count} cells recorded'),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          initialValue: inspectionUnit(s),
-          decoration: const InputDecoration(
-            labelText: 'Inspection unit',
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
-          items: [
-            for (final u in inspectionUnits.keys)
-              DropdownMenuItem(value: u, child: Text(u)),
-          ],
-          onChanged: controlsLocked
-              ? null
-              : (u) async {
-                  if (u != null) await updateSession({'unit': u});
-                },
-        ),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.tune),
-            title: const Text('Inspection offset'),
-            subtitle: Text(
-              s['offsetMm'] == null
-                  ? 'Raw distance · no offset'
-                  : '${distanceText(s['offsetMm'], offsetUnit(s))} for new captures',
-            ),
-            trailing: const Icon(Icons.edit_outlined),
-            onTap: controlsLocked ? null : () => setOffset(s),
-          ),
-        ),
-        DropdownButton<int>(
-          value: blade,
-          items: [
-            for (var i = 1; i <= blades; i++)
-              DropdownMenuItem(value: i, child: Text('Blade $i')),
-          ],
-          onChanged: controlsLocked ? null : (i) => setState(() => blade = i!),
-        ),
-        if (count <= 12)
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 280),
-              child: AspectRatio(
-                aspectRatio: 1,
-                child: LayoutBuilder(
-                  builder: (_, c) {
-                    final side = c.maxWidth, r = side / 2 - 26;
-                    return Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Container(
-                          width: r * 2,
-                          height: r * 2,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: t.colorScheme.outline),
-                          ),
-                        ),
-                        Icon(
-                          Icons.adjust,
-                          size: 38,
-                          color: t.colorScheme.outline,
-                        ),
-                        for (var i = 1; i <= count; i++)
-                          Positioned(
-                            left:
-                                side / 2 +
-                                r * math.sin(2 * math.pi * (i - 1) / count) -
-                                24,
-                            top:
-                                side / 2 -
-                                r * math.cos(2 * math.pi * (i - 1) / count) -
-                                24,
-                            child: SizedBox(
-                              width: 48,
-                              height: 48,
-                              child: Semantics(
-                                selected: i == position,
-                                label:
-                                    '${positionName(s, i)}, ${cells.contains((blade, i)) ? "recorded" : "pending"}',
-                                child: Material(
-                                  shape: const CircleBorder(),
-                                  color: i == position
-                                      ? t.colorScheme.primary
-                                      : t.colorScheme.secondaryContainer,
-                                  child: InkWell(
-                                    customBorder: const CircleBorder(),
-                                    onTap: controlsLocked
-                                        ? null
-                                        : () {
-                                            if (position == i) {
-                                              renamePosition(s, i);
-                                            } else {
-                                              setState(() => position = i);
-                                            }
-                                          },
-                                    onLongPress: controlsLocked
-                                        ? null
-                                        : () => renamePosition(s, i),
-                                    child: Center(
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(3),
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Text(
-                                                diagramLabel(s, i),
-                                                style: TextStyle(
-                                                  color: i == position
-                                                      ? t.colorScheme.onPrimary
-                                                      : t
-                                                            .colorScheme
-                                                            .onSecondaryContainer,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                              if (cells.contains((blade, i)))
-                                                Icon(
-                                                  Icons.check,
-                                                  size: 12,
-                                                  color: i == position
-                                                      ? t.colorScheme.onPrimary
-                                                      : t
-                                                            .colorScheme
-                                                            .onSecondaryContainer,
-                                                ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-        if (count > 12)
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (var i = 1; i <= count; i++)
-                ChoiceChip(
-                  label: Text(diagramLabel(s, i)),
-                  selected: i == position,
-                  onSelected: controlsLocked
-                      ? null
-                      : (_) {
-                          if (i == position) {
-                            renamePosition(s, i);
-                          } else {
-                            setState(() => position = i);
-                          }
-                        },
-                ),
-            ],
-          ),
-        DropdownButton<int>(
-          isExpanded: true,
-          value: position,
-          items: [
-            for (var i = 1; i <= count; i++)
-              DropdownMenuItem(
-                value: i,
-                child: Text(
-                  positionName(s, i),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-          ],
-          onChanged: controlsLocked
-              ? null
-              : (i) => setState(() => position = i!),
-        ),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
+        if (!wide) Text(s['name'], style: t.textTheme.headlineMedium),
+        if (inspectionIdentity(s).isNotEmpty)
+          Text(inspectionIdentity(s), style: t.textTheme.bodySmall),
+        const SizedBox(height: 6),
+        Row(
           children: [
+            Expanded(
+              child: LinearProgressIndicator(
+                value: summary.measured / summary.total,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Flexible(
+              flex: 2,
+              child: Text(
+                '${summary.measured} of ${summary.total} cells recorded',
+                style: t.textTheme.labelMedium,
+                textAlign: TextAlign.end,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<int>(
+                  isExpanded: true,
+                  value: blade,
+                  selectedItemBuilder: (context) => [
+                    for (var i = 1; i <= blades; i++)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Blade $i'),
+                        ),
+                      ),
+                  ],
+                  items: [
+                    for (var i = 1; i <= blades; i++)
+                      DropdownMenuItem(value: i, child: Text('Blade $i')),
+                  ],
+                  onChanged: controlsLocked
+                      ? null
+                      : (i) => selectCell(i!, position),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 100,
+              child: DropdownButtonFormField<String>(
+                key: ValueKey(unit),
+                initialValue: unit,
+                selectedItemBuilder: (context) => [
+                  for (final u in inspectionUnits.keys)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(fit: BoxFit.scaleDown, child: Text(u)),
+                    ),
+                ],
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Unit',
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 12,
+                  ),
+                ),
+                items: [
+                  for (final u in inspectionUnits.keys)
+                    DropdownMenuItem(value: u, child: Text(u)),
+                ],
+                onChanged: controlsLocked
+                    ? null
+                    : (u) async {
+                        if (u != null) await updateSession({'unit': u});
+                      },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 2,
+              child: InkWell(
+                onTap: controlsLocked ? null : () => setOffset(s),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        'Inspection offset',
+                        style: t.textTheme.labelMedium?.copyWith(
+                          color: colors.primary,
+                        ),
+                      ),
+                      Text(
+                        s['offsetMm'] == null
+                            ? 'Raw distance · no offset'
+                            : '${distanceText(s['offsetMm'], offsetUnit(s))} for new captures',
+                        style: t.textTheme.bodySmall,
+                        textAlign: TextAlign.end,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!wide) header,
+        LayoutBuilder(
+          builder: (_, box) => box.maxWidth >= 570
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(width: box.maxWidth * .44, child: diagram),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(children: [if (wide) header, readings]),
+                    ),
+                  ],
+                )
+              : Column(children: [if (wide) header, diagram, readings]),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Attempts: ${current.length}',
+                style: t.textTheme.titleSmall,
+              ),
+            ),
             TextButton.icon(
               onPressed: controlsLocked ? null : () => renamePosition(s),
-              icon: const Icon(Icons.drive_file_rename_outline),
+              icon: const Icon(Icons.edit_outlined, size: 17),
               label: const Text('Edit position'),
             ),
-            if (blades * count > 1)
-              TextButton.icon(
-                onPressed: controlsLocked
-                    ? null
-                    : () {
-                        final i =
-                            ((blade - 1) * count + position) % (blades * count);
-                        setState(() {
-                          blade = i ~/ count + 1;
-                          position = i % count + 1;
-                        });
-                      },
-                icon: const Icon(Icons.arrow_forward),
-                label: const Text('Next cell'),
-              ),
           ],
         ),
-        const SizedBox(height: 8),
-        Text('Attempts: ${current.length}', style: t.textTheme.titleSmall),
-        if (current.isNotEmpty)
-          readingCard(current.first as Map<String, dynamic>)
-        else
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 20),
-            child: Text(
-              'Ready for your first reading',
-              textAlign: TextAlign.center,
-            ),
-          ),
-        const SizedBox(height: 8),
-        FilledButton.icon(
-          onPressed: controlsLocked || capturing ? null : capture,
-          icon: Icon(
-            widget.tool.canPressMeasure ? Icons.straighten : Icons.bluetooth,
-          ),
-          label: Text(
-            widget.tool.canPressMeasure
-                ? 'Capture new reading'
-                : 'Connect laser measure',
-          ),
-        ),
-        if (capturing)
-          Card(
-            child: ListTile(
-              leading: const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              title: Text(captureStatus),
-              trailing: TextButton(
-                onPressed: cancelCapture,
-                child: const Text('Cancel'),
-              ),
-            ),
-          ),
-        if (!capturing &&
-            captureStatus.isNotEmpty &&
-            !captureStatus.startsWith('Saved to'))
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(captureStatus),
-          ),
-        if (pendingAttempt != null)
-          TextButton.icon(
-            onPressed: writing ? null : saveCapture,
-            icon: const Icon(Icons.save_outlined),
-            label: const Text('Retry save'),
-          ),
-        TextButton.icon(
-          onPressed: controlsLocked ? null : recordManual,
-          icon: const Icon(Icons.edit_note),
-          label: const Text('Enter manual reading'),
-        ),
-        const SizedBox(height: 16),
-        if (current.length > 1)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              'Past readings (${current.length - 1})',
-              style: t.textTheme.titleMedium,
-            ),
-          ),
-        if (delta != null)
-          ListTile(
-            title: Text(
-              '${delta > 0 ? "+" : ""}${distanceText(delta, inspectionUnit(s))}',
-            ),
-            subtitle: const Text('Latest laser minus manual reference'),
-          ),
-        for (final r in current.skip(1).take(attemptLimit))
-          readingCard(r as Map<String, dynamic>),
-        if (current.length > attemptLimit + 1)
+        if (current.isEmpty) const Text('Ready for your first reading'),
+        for (final r in current.take(attemptLimit)) readingCard(r),
+        if (current.length > attemptLimit)
           TextButton(
             onPressed: () => setState(() => attemptLimit += 20),
             child: const Text('Show more readings'),
           ),
-        if (InspectionSummary(s).complete)
+        if (summary.complete)
           FilledButton.tonalIcon(
             onPressed: () => report(s),
             icon: const Icon(Icons.description_outlined),
@@ -1151,5 +1292,52 @@ class InspectionPageState extends State<InspectionPage> {
           ),
       ],
     );
+    final tool = widget.tool;
+    final failed = pendingAttempt != null && !writing && !savingCapture;
+    final message = failed
+        ? 'Inspection save failed. Reading queued.'
+        : tool.assignmentPaused
+        ? 'Capture stopped · use the app or reconnect to resume assignment'
+        : writing || pendingAttempt != null
+        ? 'Saving…'
+        : captureStatus.isNotEmpty
+        ? captureStatus
+        : tool.canPressMeasure
+        ? 'Ready · Blade $blade / P$position'
+        : tool.status;
+    return scrollBody(
+      body,
+      bar: MeasureBar(
+        ready: tool.canPressMeasure && !tool.bluetoothOff,
+        busy: capturing,
+        locked: controlsLocked || tool.busy || changingPreference,
+        measure: capture,
+        connect: widget.onConnect,
+        message: message,
+        cancel: capturing ? cancelCapture : null,
+        retry: failed ? saveCapture : null,
+      ),
+    );
   }
+
+  Widget scrollBody(Widget body, {Widget? bar}) => LayoutBuilder(
+    builder: (context, box) {
+      final content = Padding(
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
+        child: body,
+      );
+      if (!box.hasBoundedHeight) return Column(children: [content, ?bar]);
+      return Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              key: ValueKey(selected),
+              child: content,
+            ),
+          ),
+          ?bar,
+        ],
+      );
+    },
+  );
 }

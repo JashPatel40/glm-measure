@@ -75,7 +75,7 @@ class _HistoryViewState extends State<HistoryView> {
     final rows = cachedRows ??= buildRows();
     return ListView.builder(
       key: const PageStorageKey('history'),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
       itemCount: loadingHistory || historyError ? 1 : rows.length + 1,
       itemBuilder: (context, index) {
         if (index == 0) {
@@ -83,7 +83,7 @@ class _HistoryViewState extends State<HistoryView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text('History', style: theme.textTheme.headlineMedium),
-              const SizedBox(height: 20),
+              const SizedBox(height: 10),
               if (writeError)
                 ListTile(
                   title: Text(
@@ -127,7 +127,9 @@ class _HistoryViewState extends State<HistoryView> {
               children: [
                 ListTile(
                   title: Text(localizations.formatFullDate(row.date)),
-                  subtitle: Text('${group.length} readings · $count selected'),
+                  subtitle: Text(
+                    '${group.length} ${group.length == 1 ? "reading" : "readings"} · $count selected',
+                  ),
                   trailing: Icon(
                     expanded ? Icons.expand_less : Icons.expand_more,
                   ),
@@ -137,30 +139,44 @@ class _HistoryViewState extends State<HistoryView> {
                   }),
                 ),
                 if (expanded) ...[
-                  CheckboxListTile(
-                    title: const Text('Select all for this date'),
-                    value: count == group.length
-                        ? true
-                        : count == 0
-                        ? false
-                        : null,
-                    tristate: true,
-                    onChanged: savingHistory
-                        ? null
-                        : (_) => setState(() {
-                            if (count == group.length) {
-                              selectedHistory.removeAll(group);
-                            } else {
-                              selectedHistory.addAll(group);
-                            }
-                          }),
-                  ),
-                  TextButton.icon(
-                    onPressed: savingHistory || count == 0
-                        ? null
-                        : () => widget.onDeleteDate(row.date, group),
-                    icon: const Icon(Icons.delete_outline),
-                    label: const Text('Delete selected'),
+                  const Divider(height: 1),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 210,
+                        child: CheckboxListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: const Text('Select all for this date'),
+                          value: count == group.length
+                              ? true
+                              : count == 0
+                              ? false
+                              : null,
+                          tristate: true,
+                          onChanged: savingHistory
+                              ? null
+                              : (_) => setState(() {
+                                  if (count == group.length) {
+                                    selectedHistory.removeAll(group);
+                                  } else {
+                                    selectedHistory.addAll(group);
+                                  }
+                                }),
+                        ),
+                      ),
+                      if (count > 0)
+                        TextButton.icon(
+                          onPressed: savingHistory || count == 0
+                              ? null
+                              : () => widget.onDeleteDate(row.date, group),
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('Delete selected'),
+                        ),
+                    ],
                   ),
                 ],
               ],
@@ -173,6 +189,8 @@ class _HistoryViewState extends State<HistoryView> {
           color: selected ? theme.colorScheme.secondaryContainer : null,
           child: ListTile(
             selected: selected,
+            contentPadding: const EdgeInsets.only(right: 4),
+            horizontalTitleGap: 6,
             onTap: savingHistory ? null : () => toggleHistory(reading),
             leading: Checkbox(
               value: selected,
@@ -184,14 +202,11 @@ class _HistoryViewState extends State<HistoryView> {
             ),
             title: Text(
               '${formatReading(reading.resultMeters, reading.unit)} ${reading.unit}',
-              style: theme.textTheme.titleLarge,
+              style: theme.textTheme.titleMedium,
             ),
             subtitle: Text(
               [
-                reading.sourceLabel,
-                localizations.formatTimeOfDay(
-                  TimeOfDay.fromDateTime(reading.savedAt.toLocal()),
-                ),
+                '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(reading.savedAt.toLocal()))} · ${reading.sourceLabel}',
                 if (reading.correctedMm != null)
                   'Corrected distance ${decimalNumber(reading.distanceMm)} mm · captured ${decimalNumber(reading.rawMeters * 1000)} mm',
                 if (reading.offsetMillimeters case final offsetMm?)

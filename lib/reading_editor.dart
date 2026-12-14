@@ -83,7 +83,9 @@ class _FieldsState extends State<ReadingFields> {
   final values = <String, String>{};
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
+    scrollable: true,
+    insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+    title: Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
     content: SingleChildScrollView(
       child: Form(
         key: key,

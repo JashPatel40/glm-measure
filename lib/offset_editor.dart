@@ -98,6 +98,8 @@ class _OffsetEditorState extends State<OffsetEditor> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
     title: const Text('Inspection offset'),
     content: SingleChildScrollView(
       child: Form(

@@ -18,7 +18,8 @@ class InspectionCell {
     attempts.add(r);
     if (r['laser'] != null) {
       laser = SavedMeasurement.fromJson(r['laser']);
-      negativeVerified = r['negativeVerifiedAt'] is String;
+      final stamp = r['negativeVerifiedAt'];
+      negativeVerified = stamp is String && DateTime.tryParse(stamp) != null;
     }
     if (r['manualMm'] != null) {
       manual = (r['manualMm'] as num).toDouble();
@@ -52,6 +53,15 @@ class InspectionSummary {
   int get total => (session['blades'] as int) * (session['positions'] as int);
   int get measured => cells.values.where((c) => c.measured).length;
   bool get complete => measured == total;
+
+  (int, int)? nextPending(int blade, int position) {
+    final count = session['positions'] as int;
+    for (var i = (blade - 1) * count + position; i < total; i++) {
+      final key = (i ~/ count + 1, i % count + 1);
+      if (cells[key]?.measured != true) return key;
+    }
+    return null;
+  }
 }
 
 class InspectionReportPage extends StatelessWidget {
@@ -66,7 +76,7 @@ class InspectionReportPage extends StatelessWidget {
     return '${mmText(l.resultMeters * 1000)}${l.offsetMillimeters == null
         ? " (raw)"
         : l.resultMm < 0
-        ? (r['negativeVerifiedAt'] is String ? " (verified negative)" : " (awaiting verification)")
+        ? (DateTime.tryParse(r['negativeVerifiedAt']?.toString() ?? '') != null ? " (verified negative)" : " (awaiting verification)")
         : ""}';
   }
 
@@ -313,10 +323,10 @@ class InspectionReportPage extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(22),
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
                           color: const Color(0xff123b42),
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -359,14 +369,14 @@ class InspectionReportPage extends StatelessWidget {
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Laser clearance range'),
-                        trailing: Text(
+                        subtitle: Text(
                           range(summary.cells.values.map((c) => c.clearance)),
                         ),
                       ),
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Manual clearance range'),
-                        trailing: Text(
+                        subtitle: Text(
                           range(summary.cells.values.map((c) => c.manual)),
                         ),
                       ),
@@ -388,7 +398,7 @@ class InspectionReportPage extends StatelessWidget {
                       ),
                     Card(
                       child: Padding(
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(12),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [

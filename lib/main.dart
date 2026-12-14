@@ -1,4 +1,8 @@
 import 'package:universal_ble/universal_ble.dart' show UniversalBle, BleDevice;
+import 'dart:async';
+import 'dart:io';
+import 'instrument_theme.dart';
+import 'inspection_report.dart' show localStamp;
 import 'reading_editor.dart';
 import 'inspection_page.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -15,21 +19,22 @@ void main() => runApp(
   MaterialApp(
     title: 'SendMe Measure',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      useMaterial3: true,
-      colorSchemeSeed: const Color(0xff007f78),
-    ),
-    darkTheme: ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.dark,
-      colorSchemeSeed: const Color(0xff007f78),
-    ),
+    theme: instrumentTheme(Brightness.light),
+    darkTheme: instrumentTheme(Brightness.dark),
     home: const DiagnosticPage(watchBluetooth: true),
   ),
 );
 
 class DiagnosticPage extends StatefulWidget {
-  const DiagnosticPage({super.key, this.history, this.watchBluetooth = false});
+  const DiagnosticPage({
+    super.key,
+    this.history,
+    this.watchBluetooth = false,
+    this.tool,
+    this.inspectionFile,
+  });
+  final Diagnostics? tool;
+  final File? inspectionFile;
   final MeasurementHistory? history;
   // Off in tests: the plugin's state call leaves a pending timer.
   final bool watchBluetooth;
@@ -38,7 +43,7 @@ class DiagnosticPage extends StatefulWidget {
 }
 
 class _DiagnosticPageState extends State<DiagnosticPage> {
-  final session = Diagnostics();
+  late final session = widget.tool ?? Diagnostics();
   final inspectionKey = GlobalKey<InspectionPageState>();
   bool backingUp = false;
   late final history = widget.history ?? MeasurementHistory();
@@ -47,7 +52,24 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
   bool savingHistory = false;
   bool historyError = false;
   final pending = <SavedMeasurement>[];
+  Future<void> staging = Future<void>.value();
   final historyOverrides = <int, SavedMeasurement>{};
+  final confirmations = <String, Completer<bool>>{};
+  void finishConfirmation(String? id, bool saved) {
+    confirmations.remove(id)?.complete(saved);
+  }
+
+  void failConfirmations() {
+    for (final id in confirmations.keys.toList()) {
+      finishConfirmation(id, false);
+    }
+  }
+
+  void retryHistory() {
+    setState(() => writeError = false);
+    persistReadings();
+  }
+
   final selectedHistory = <SavedMeasurement>{};
   int observedRevision = 0;
   bool writeError = false;
@@ -62,6 +84,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       distanceNumber(meters * 1000, displayUnit);
   @override
   void dispose() {
+    failConfirmations();
     session.removeListener(onReading);
     session.dispose();
     offset.dispose();
@@ -86,6 +109,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       final entries = await history.load();
       if (mounted) setState(() => measurements = entries);
     } catch (_) {
+      failConfirmations();
       if (mounted) setState(() => historyError = true);
     } finally {
       if (mounted) {
@@ -99,29 +123,37 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
     final raw = session.lastMeters;
     if (raw == null || observedRevision == session.readingRevision) return;
     observedRevision = session.readingRevision;
+    if (session.lastDeviceId != session.device?.deviceId ||
+        !session.connected ||
+        session.bluetoothOff ||
+        session.receivedAt == null)
+      return;
     final mm = double.tryParse(offset.text.trim());
     final revision = observedRevision;
+    final general = page == 0 && !session.assignmentPaused;
     final fallback = SavedMeasurement(
       id: newRecordId(),
-      savedAt: session.receivedAt ?? DateTime.now(),
+      savedAt: session.receivedAt!,
       rawMeters: raw,
       deviceId: session.lastDeviceId,
       deviceName: session.device?.name,
       driver: session.driver.id,
       offsetMillimeters:
-          page == 0 && offsetMode && mm != null && mm.isFinite && mm >= 0
+          general && offsetMode && mm != null && mm.isFinite && mm >= 0
           ? mm
           : null,
-      unit: page == 0 ? unit : 'mm',
-      source: switch (page) {
-        0 => 'Measure',
-        3 => 'Inspect · Unassigned',
-        1 => 'Devices',
-        _ => 'History',
-      },
+      unit: general ? unit : 'mm',
+      source: session.assignmentPaused
+          ? 'Unassigned · interrupted capture'
+          : switch (page) {
+              0 => 'Measure',
+              3 => 'Inspect · Unassigned',
+              1 => 'Devices',
+              _ => 'History',
+            },
     );
     // The inspection listener supplies the exact capture context in the same notification.
-    Future.microtask(() async {
+    staging = staging.then((_) async {
       if (!mounted) return;
       final reading = historyOverrides.remove(revision) ?? fallback;
       try {
@@ -136,6 +168,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       }
       if (!mounted) return;
       pending.add(reading);
+      if (historyError || writeError) finishConfirmation(reading.id, false);
       persistReadings();
     });
   }
@@ -153,9 +186,13 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         final batch = pending.toList();
         final updated = await history.saveBatch(measurements, batch);
         pending.removeRange(0, batch.length);
+        for (final reading in batch) {
+          finishConfirmation(reading.id, true);
+        }
         if (mounted) setState(() => measurements = updated);
       }
     } catch (_) {
+      failConfirmations();
       if (mounted) setState(() => writeError = true);
     } finally {
       if (mounted) setState(() => savingHistory = false);
@@ -241,10 +278,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
     historyError: historyError,
     writeError: writeError,
     pendingCount: pending.length,
-    onRetrySave: () {
-      setState(() => writeError = false);
-      persistReadings();
-    },
+    onRetrySave: retryHistory,
     onRetryLoad: loadHistory,
     onDeleteDate: deleteDateSelection,
     onChange: changeHistory,
@@ -305,16 +339,18 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                 imported.history,
               ).map(SavedMeasurement.fromJson).toList()
               ..sort((a, b) => b.savedAt.compareTo(a.savedAt));
+        final mergedInspections = mergeInspections(
+          data.inspections,
+          imported.inspections,
+        );
+        final mergedTemplates = mergeRows(data.templates, imported.templates);
         await history.save(merged);
         if (mounted)
           setState(() {
             measurements = merged;
             selectedHistory.clear();
           });
-        await inspection.restoreRows(
-          mergeInspections(data.inspections, imported.inspections),
-          mergeRows(data.templates, imported.templates),
-        );
+        await inspection.restoreRows(mergedInspections, mergedTemplates);
       } else if (!await data.export()) {
         return;
       }
@@ -377,199 +413,222 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
     ),
   );
 
+  Future<void> takeReading() async {
+    if (session.busy || !session.canPressMeasure) return;
+    FocusScope.of(context).unfocus();
+    try {
+      await session.requestMeasurement();
+    } on MeasurementCancelled {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Capture cancelled')));
+    } catch (e) {
+      session.record('Capture failed: $e');
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
   Widget measure(BuildContext context) {
-    final raw = session.lastMeters;
+    final theme = Theme.of(context);
     final mm = double.tryParse(offset.text.trim());
     final valid = mm != null && mm.isFinite && mm >= 0;
-    final result = offsetMode
-        ? (raw != null && valid ? raw - mm / 1000 : null)
-        : raw;
-    const panelInk = Color(0xff0e2534);
-    const panelAccent = Color(0xff9ce8dc);
-
+    final latest = measurements.firstOrNull;
+    final active = session.requestPending;
+    final saving =
+        savingHistory || pending.isNotEmpty || confirmations.isNotEmpty;
+    final ready = session.canPressMeasure && !session.bluetoothOff;
+    final status = historyError
+        ? 'History unavailable'
+        : writeError
+        ? 'Reading waiting to save'
+        : loadingHistory
+        ? 'Loading history…'
+        : saving
+        ? 'Saving…'
+        : latest == null
+        ? 'Waiting for a fresh reading'
+        : 'Saved · ${localStamp(latest.savedAt.toIso8601String())}';
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Measurement',
-                style: Theme.of(context).textTheme.headlineMedium,
-              ),
-            ),
-            DropdownButton<String>(
-              borderRadius: BorderRadius.circular(16),
-              value: unit,
-              items: inspectionUnits.keys
-                  .map((u) => DropdownMenuItem(value: u, child: Text(u)))
-                  .toList(),
-              onChanged: (u) => setState(() => unit = u!),
-            ),
-            DropdownButton<int>(
-              value: decimalPlaces,
-              items: [
-                for (var n = 0; n <= 6; n++)
-                  DropdownMenuItem(value: n, child: Text('$n decimals')),
-              ],
-              onChanged: (n) =>
-                  setState(() => decimalPlaces = n ?? decimalPlaces),
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(
-              value: false,
-              label: Text('Normal'),
-              icon: Icon(Icons.straighten),
-            ),
-            ButtonSegment(
-              value: true,
-              label: Text('Offset'),
-              icon: Icon(Icons.tune),
-            ),
-          ],
-          selected: {offsetMode},
-          onSelectionChanged: (s) => setState(() => offsetMode = s.first),
-        ),
-        const SizedBox(height: 24),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
-          decoration: BoxDecoration(
-            color: panelInk,
-            borderRadius: BorderRadius.circular(28),
-          ),
-          child: Column(
+        Expanded(
+          child: ListView(
+            key: const PageStorageKey('measure'),
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
             children: [
-              Text(
-                offsetMode ? 'CALCULATED CLEARANCE' : 'LAST LASER READING',
-                style: TextStyle(letterSpacing: 1.4, color: panelAccent),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                children: [
+                  Text('Measurement', style: theme.textTheme.headlineMedium),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DropdownButton<String>(
+                        value: unit,
+                        items: [
+                          for (final u in inspectionUnits.keys)
+                            DropdownMenuItem(value: u, child: Text(u)),
+                        ],
+                        onChanged: active
+                            ? null
+                            : (u) => setState(() => unit = u!),
+                      ),
+                      const SizedBox(width: 14),
+                      DropdownButton<int>(
+                        value: decimalPlaces,
+                        items: [
+                          for (var i = 0; i <= 6; i++)
+                            DropdownMenuItem(
+                              value: i,
+                              child: Text('$i decimals'),
+                            ),
+                        ],
+                        onChanged: (i) =>
+                            setState(() => decimalPlaces = i ?? decimalPlaces),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              const SizedBox(height: 20),
-              SizedBox(
-                height: 88,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    value(result),
-                    style: TextStyle(
-                      fontSize: 64,
-                      fontWeight: FontWeight.w600,
-                      color: panelAccent,
-                    ),
+              const SizedBox(height: 8),
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: false,
+                    label: Text('Normal'),
+                    icon: Icon(Icons.straighten),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    label: Text('Offset'),
+                    icon: Icon(Icons.tune),
+                  ),
+                ],
+                selected: {offsetMode},
+                onSelectionChanged: active
+                    ? null
+                    : (v) => setState(() => offsetMode = v.first),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: instrumentInk,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: DefaultTextStyle(
+                  style: theme.textTheme.bodySmall!.copyWith(
+                    color: Colors.white,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        latest?.offsetMillimeters == null
+                            ? 'LAST DISTANCE'
+                            : 'LAST OFFSET RESULT',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: instrumentMint,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '${value(latest?.resultMeters)} $unit',
+                          style: numericStyle.copyWith(
+                            fontSize: 44,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      if (latest == null &&
+                          status != 'Waiting for a fresh reading')
+                        const Text('Waiting for a fresh reading'),
+                      if (latest != null) ...[
+                        Text(latest.sourceLabel),
+                        if (latest.offsetMillimeters != null ||
+                            latest.correctedMm != null)
+                          Text(
+                            [
+                              'Raw ${value(latest.rawMeters)} $unit',
+                              if (latest.correctedMm != null)
+                                'Corrected ${distanceText(latest.correctedMm, unit)}',
+                              if (latest.offsetMillimeters != null)
+                                'Offset ${distanceText(latest.offsetMillimeters, unit)}',
+                            ].join('  ·  '),
+                          ),
+                        if (latest.resultMm < 0)
+                          const Text(
+                            'Negative result · check the offset and reference.',
+                          ),
+                      ],
+                      const SizedBox(height: 8),
+                      Text(
+                        status,
+                        style: TextStyle(
+                          color: historyError || writeError
+                              ? const Color(0xffffbbb5)
+                              : instrumentMint,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              Text(
-                unit,
-                style: const TextStyle(fontSize: 22, color: panelAccent),
+              if (offsetMode) ...[
+                const SizedBox(height: 14),
+                TextField(
+                  controller: offset,
+                  enabled: !active,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'Offset for new readings',
+                    suffixText: 'mm',
+                    helperText:
+                        'Check the mounting geometry and instrument reference. Blank saves raw distance.',
+                    helperMaxLines: 4,
+                    errorText: offset.text.isNotEmpty && !valid
+                        ? 'Enter a finite, non-negative offset'
+                        : null,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ],
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Recent measurements',
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: active ? null : () => setState(() => page = 2),
+                    child: const Text('View all'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              Text(
-                raw == null
-                    ? 'Waiting for a fresh reading'
-                    : 'Compare with the instrument display',
-                style: const TextStyle(color: Color(0xffc5d6dd)),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 24),
-        if (offsetMode) ...[
-          TextField(
-            controller: offset,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: 'Offset',
-              suffixText: 'mm',
-              border: const OutlineInputBorder(),
-              helperText:
-                  'Match the instrument reference and mounting position',
-              helperMaxLines: 2,
-              errorText: offset.text.isNotEmpty && !valid
-                  ? 'Enter a finite, non-negative offset'
-                  : null,
-            ),
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 16),
-          Text('Raw laser reading    ${value(raw)} $unit'),
-          Text('Applied offset    ${value(valid ? mm / 1000 : null)} $unit'),
-          const SizedBox(height: 12),
-          Text(
-            result != null && result < 0
-                ? 'Offset exceeds the laser reading. Check the offset and reference.'
-                : 'Calculated clearance requires validation of the mounting geometry.',
-          ),
-          const SizedBox(height: 24),
-        ],
-        SizedBox(
-          height: 58,
-          child: FilledButton.icon(
-            onPressed: session.busy || !session.canPressMeasure
-                ? null
-                : () async {
-                    try {
-                      await session.requestMeasurement();
-                    } catch (e) {
-                      session.record('Capture failed: $e');
-                      if (context.mounted)
-                        ScaffoldMessenger.of(
-                          context,
-                        ).showSnackBar(SnackBar(content: Text(e.toString())));
-                    }
-                  },
-            icon: const Icon(Icons.my_location),
-            label: Text(session.busy ? 'Working…' : 'Capture new reading'),
-          ),
-        ),
-        const SizedBox(height: 12),
-        const Text(
-          'Each tap sends one key press. The first press can turn on the laser. Press again to take the reading.',
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 20),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Recent measurements',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            if (savingHistory)
-              const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (measurements.isEmpty)
-          const Card(
-            child: ListTile(
-              leading: Icon(Icons.history),
-              title: Text('No measurements yet'),
-              subtitle: Text('New readings will be saved automatically.'),
-            ),
-          )
-        else
-          ...measurements
-              .take(5)
-              .map(
-                (reading) => Card(
-                  margin: const EdgeInsets.only(bottom: 8),
+              if (measurements.isEmpty && !loadingHistory && !historyError)
+                const Text('New readings are saved automatically.'),
+              for (final reading in measurements.take(5))
+                Card(
                   child: ListTile(
-                    leading: const Icon(Icons.check_circle_outline),
                     title: Text(
                       '${formatReading(reading.resultMeters, reading.unit)} ${reading.unit}',
+                      style: theme.textTheme.titleMedium,
                     ),
                     subtitle: Text(
-                      '${reading.sourceLabel}\n${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(reading.savedAt.toLocal()))} · Automatically saved',
+                      '${reading.sourceLabel} · ${localStamp(reading.savedAt.toIso8601String())}',
                     ),
                     trailing: ReadingMenu(
                       enabled: !savingHistory,
@@ -577,18 +636,28 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                     ),
                   ),
                 ),
-              ),
-        const SizedBox(height: 12),
-        Card(
-          child: ListTile(
-            leading: Icon(
-              session.connected ? Icons.bluetooth_connected : Icons.bluetooth,
-            ),
-            title: Text(session.device?.name ?? 'Connect your laser measure'),
-            subtitle: Text(session.status),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => setState(() => page = 1),
+            ],
           ),
+        ),
+        MeasureBar(
+          ready: ready,
+          busy: active,
+          locked:
+              session.busy ||
+              offsetMode && offset.text.isNotEmpty && !valid && ready,
+          measure: takeReading,
+          connect: openToolPicker,
+          cancel: active ? session.cancelMeasurement : null,
+          retry: historyError
+              ? loadHistory
+              : writeError
+              ? retryHistory
+              : null,
+          message: active
+              ? 'Waiting for the instrument'
+              : ready
+              ? 'Connected · ready to measure'
+              : session.status,
         ),
       ],
     );
@@ -609,7 +678,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
             child: ListenableBuilder(
               listenable: session,
               builder: (ctx, _) => ListView(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(14),
                 children: [devices(ctx)],
               ),
             ),
@@ -644,7 +713,9 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
       const Text(
         'Turn on tool Bluetooth and disconnect other measurement apps. Matching tools are checked when connecting.',
       ),
-      const SizedBox(height: 20),
+      const SizedBox(height: 12),
+      const Divider(),
+      const SizedBox(height: 8),
       Text(
         session.device == null
             ? 'Bosch-compatible tools'
@@ -660,7 +731,12 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
           ),
         )
       else
-        Text(session.status),
+        Text(
+          session.requestPending ? 'Measuring…' : session.status,
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+            color: Theme.of(context).colorScheme.primary,
+          ),
+        ),
       const SizedBox(height: 16),
       if (!session.bluetoothOff)
         Wrap(
@@ -744,104 +820,144 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('SendMe Measure'),
-      actions: [
-        PopupMenuButton<bool>(
-          enabled: !backingUp,
-          tooltip: 'Backup and restore',
-          onSelected: backup,
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: false, child: Text('Export backup')),
-            PopupMenuItem(value: true, child: Text('Restore backup')),
-          ],
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final compactLandscape = size.width >= 640 && size.height < 500;
+    const destinations = [
+      NavigationDestination(
+        icon: Icon(Icons.assignment_outlined),
+        label: 'Inspect',
+      ),
+      NavigationDestination(icon: Icon(Icons.straighten), label: 'Measure'),
+      NavigationDestination(icon: Icon(Icons.bluetooth), label: 'Devices'),
+      NavigationDestination(icon: Icon(Icons.history), label: 'History'),
+    ];
+    const pages = [3, 0, 1, 2];
+    void navigate(int index) {
+      if (session.requestPending || backingUp) return;
+      FocusScope.of(context).unfocus();
+      setState(() => page = pages[index]);
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text('SendMe Measure'),
         ),
-        // Testing aid: only in debug builds. Release APKs do not include it.
-        if (kDebugMode)
-          IconButton(
-            onPressed: backingUp ? null : diagnostics,
-            tooltip: 'Bluetooth diagnostics',
-            icon: const Icon(Icons.bug_report_outlined),
+        actions: [
+          if (compactLandscape)
+            for (final (index, item) in destinations.indexed)
+              IconButton(
+                tooltip: item.label,
+                onPressed: () => navigate(index),
+                style: IconButton.styleFrom(
+                  backgroundColor: pages[index] == page
+                      ? Theme.of(context).colorScheme.primaryContainer
+                      : null,
+                ),
+                icon: item.icon,
+              ),
+          if (page == 3 || page == 0)
+            ListenableBuilder(
+              listenable: session,
+              builder: (context, _) => TextButton.icon(
+                onPressed: backingUp || session.busy ? null : openToolPicker,
+                icon: Icon(
+                  session.canPressMeasure
+                      ? Icons.bluetooth_connected
+                      : Icons.bluetooth,
+                  size: 18,
+                ),
+                label: Text(
+                  session.bluetoothOff
+                      ? 'Bluetooth off'
+                      : session.requestPending
+                      ? 'Measuring'
+                      : session.canPressMeasure
+                      ? 'Ready'
+                      : session.scanning
+                      ? 'Scanning'
+                      : session.connected
+                      ? 'Connected'
+                      : session.status == 'Connecting'
+                      ? 'Connecting'
+                      : 'Connect tool',
+                ),
+              ),
+            ),
+          PopupMenuButton<bool>(
+            enabled: !backingUp,
+            tooltip: 'Backup and restore',
+            onSelected: backup,
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: false, child: Text('Export backup')),
+              PopupMenuItem(value: true, child: Text('Restore backup')),
+            ],
           ),
-      ],
-    ),
-    body: SafeArea(
-      child: AbsorbPointer(
-        absorbing: backingUp,
-        child: ListenableBuilder(
-          listenable: session,
-          child: page == 2 ? historyPage(context) : null,
-          builder: (context, historyView) => Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: IndexedStack(
-                index: page == 3 ? 1 : 0,
-                children: [
-                  if (page == 2)
-                    historyView!
-                  else
-                    ListView(
-                      key: ValueKey(page),
-                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
-                      children: [
-                        switch (page) {
-                          1 => devices(context),
-                          _ => measure(context),
-                        },
-                      ],
+          // Testing aid: only in debug builds. Release APKs do not include it.
+          if (kDebugMode)
+            IconButton(
+              onPressed: backingUp ? null : diagnostics,
+              tooltip: 'Bluetooth diagnostics',
+              icon: const Icon(Icons.bug_report_outlined),
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: AbsorbPointer(
+          absorbing: backingUp,
+          child: ListenableBuilder(
+            listenable: session,
+            child: page == 2 ? historyPage(context) : null,
+            builder: (context, historyView) => Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: IndexedStack(
+                  index: page == 3 ? 1 : 0,
+                  children: [
+                    if (page == 2)
+                      historyView!
+                    else if (page == 1)
+                      ListView(
+                        key: const PageStorageKey('devices'),
+                        padding: const EdgeInsets.all(14),
+                        children: [devices(context)],
+                      )
+                    else if (page == 0)
+                      measure(context)
+                    else
+                      const SizedBox.shrink(),
+                    TickerMode(
+                      enabled: page == 3,
+                      child: InspectionPage(
+                        key: inspectionKey,
+                        storageFile: widget.inspectionFile,
+                        tool: session,
+                        active: page == 3,
+                        onConnect: openToolPicker,
+                        onHistoryReading: (reading) =>
+                            historyOverrides[session.readingRevision] = reading,
+                        historyConfirmation: (reading) =>
+                            (confirmations[reading.id!] = Completer<bool>())
+                                .future,
+                      ),
                     ),
-                  TickerMode(
-                    enabled: page == 3,
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
-                      children: [
-                        InspectionPage(
-                          key: inspectionKey,
-                          tool: session,
-                          active: page == 3,
-                          onConnect: openToolPicker,
-                          onHistoryReading: (reading) =>
-                              historyOverrides[session.readingRevision] =
-                                  reading,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-    floatingActionButton: ListenableBuilder(
-      listenable: session,
-      builder: (context, _) =>
-          !backingUp && (page == 3 || page == 0) && !session.canPressMeasure
-          ? FloatingActionButton.extended(
-              onPressed: openToolPicker,
-              icon: const Icon(Icons.bluetooth_connected),
-              label: const Text('Connect tool'),
-            )
-          : const SizedBox.shrink(),
-    ),
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: const [3, 0, 1, 2].indexOf(page),
-      onDestinationSelected: backingUp
+      bottomNavigationBar:
+          compactLandscape || MediaQuery.viewInsetsOf(context).bottom > 0
           ? null
-          : (p) => setState(() {
-              page = const [3, 0, 1, 2][p];
-            }),
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.assignment_outlined),
-          label: 'Inspect',
-        ),
-        NavigationDestination(icon: Icon(Icons.straighten), label: 'Measure'),
-        NavigationDestination(icon: Icon(Icons.bluetooth), label: 'Devices'),
-        NavigationDestination(icon: Icon(Icons.history), label: 'History'),
-      ],
-    ),
-  );
+          : NavigationBar(
+              selectedIndex: pages.indexOf(page),
+              onDestinationSelected: backingUp ? null : navigate,
+              destinations: destinations,
+            ),
+    );
+  }
 }

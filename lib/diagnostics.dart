@@ -140,10 +140,16 @@ class Diagnostics extends ChangeNotifier {
 
   int laserReadyRevision = 0;
   Completer<DeviceReading>? _capture;
+  bool get requestPending => _capture != null;
+  // A late result has no reliable position identifier. Keep it in general
+  // history until the operator starts a fresh request or reconnects.
+  bool assignmentPaused = false;
   void cancelMeasurement() {
     final active = _capture;
-    if (active != null && !active.isCompleted)
+    if (active != null && !active.isCompleted) {
+      assignmentPaused = true;
       active.completeError(MeasurementCancelled());
+    }
   }
 
   Future<void> writeMeasureKey() async {
@@ -185,6 +191,7 @@ class Diagnostics extends ChangeNotifier {
     if (!canPressMeasure || device == null)
       throw StateError('Connect the Bosch before measuring.');
     final result = Completer<DeviceReading>();
+    assignmentPaused = false;
     _capture = result;
     final id = device!.deviceId, connection = connectionRevision;
     final baseline = readingRevision, readyBaseline = laserReadyRevision;
@@ -227,12 +234,14 @@ class Diagnostics extends ChangeNotifier {
     addListener(changed);
     busy = true;
     final timer = Timer(timeout, () {
-      if (!result.isCompleted)
+      if (!result.isCompleted) {
+        assignmentPaused = true;
         result.completeError(
           TimeoutException(
             'No fresh distance arrived. Check the target and retry capture.',
           ),
         );
+      }
     });
     // Attach the future handler before writing: a BLE response may arrive during write.
     final response = result.future;
@@ -250,6 +259,9 @@ class Diagnostics extends ChangeNotifier {
     sendFirst();
     try {
       return await response;
+    } catch (_) {
+      assignmentPaused = true;
+      rethrow;
     } finally {
       timer.cancel();
       removeListener(changed);
@@ -376,6 +388,7 @@ class Diagnostics extends ChangeNotifier {
     await stopScan();
     await clearListeners();
     connectionRevision++;
+    assignmentPaused = false;
     device = target;
     _bosch = null;
     lastMeters = null;
