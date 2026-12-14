@@ -5,10 +5,10 @@ Some files can corrupt a measurement, lose a record, or change what a physical t
 Code owners ([.github/CODEOWNERS](../.github/CODEOWNERS)) are asked to review these paths.
 
 ## Bluetooth protocol and device capture
-| Files | `lib/bosch_protocol.dart`, `lib/diagnostics.dart`, `docs/BOSCH_PROTOCOL.md`, `test/capture_test.dart`, `tool/check_bosch_fixture.dart` |
+| Files | `lib/devices/` (every driver and protocol file), `lib/diagnostics.dart`, `docs/BOSCH_PROTOCOL.md`, `test/capture_test.dart`, `tool/check_bosch_fixture.dart` |
 |---|---|
 | Why | A wrong decode produces a wrong measurement that looks plausible. A wrong command can change the tool. |
-| Rules | Only decode frames that were observed. Never invent a command: add it to `bosch_protocol.dart` with a captured source. The laser is only activated by an operator action. Permanent Laser must keep working. Only `diagnostics.dart` talks to the Bluetooth plugin. |
+| Rules | Only decode frames that were observed. Never invent a command: add it to the device's protocol file under `lib/devices/` with a captured source. The laser is only activated by an operator action. Permanent Laser must keep working. Only `diagnostics.dart` talks to the Bluetooth plugin. A driver is pure Dart and only imports its own folder and the contract; the validators check this. |
 | Evidence | A replay test of the captured frames, plus a hardware validation record for the reference levels and Permanent Laser setting you touched. |
 
 ## Storage, history and backup

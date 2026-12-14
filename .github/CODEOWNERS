@@ -8,7 +8,7 @@
 *                                   @JashPatel40
 
 # Bluetooth protocol and device capture. Hardware evidence required.
-/lib/bosch_protocol.dart            @JashPatel40
+/lib/devices/                       @JashPatel40
 /lib/diagnostics.dart               @JashPatel40
 /docs/BOSCH_PROTOCOL.md             @JashPatel40
 /test/capture_test.dart             @JashPatel40
