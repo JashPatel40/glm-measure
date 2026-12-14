@@ -93,6 +93,7 @@ void main() {
       expect(rows().length, 2);
       expect(rows()[0]['laser']['offsetMillimeters'], 100);
       expect(rows()[1]['laser']['rawMeters'], .124);
+      expect(rows()[1]['laser']['driver'], 'bosch-glm');
       t.update();
       await settle();
       expect(rows().length, 2);

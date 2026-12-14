@@ -12,7 +12,7 @@
 
 ## Protected areas touched
 <!-- See docs/PROTECTED_AREAS.md. Delete the lines that do not apply. -->
-- [ ] Bluetooth protocol or capture (`bosch_protocol.dart`, `diagnostics.dart`)
+- [ ] Bluetooth protocol or capture (`lib/devices/`, `diagnostics.dart`)
 - [ ] Storage, history or backup (`json_storage.dart`, `measurement_history.dart`, `backup.dart`)
 - [ ] Calculations or reports
 - [ ] Android identity, permissions or signing
@@ -26,7 +26,7 @@
 - [ ] Not applicable (no storage change)
 
 ## Hardware safety
-- [ ] No new Bluetooth command was invented; commands come from `bosch_protocol.dart`
+- [ ] No new Bluetooth command was invented; commands come from a driver under `lib/devices/`
 - [ ] The laser is only activated by an operator action
 - [ ] Permanent Laser behaviour is unchanged or re-tested
 - [ ] Not applicable (no Bluetooth change)

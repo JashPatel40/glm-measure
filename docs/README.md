@@ -12,7 +12,7 @@ Start with [ONBOARDING.md](ONBOARDING.md) if you are new, or [../CONTRIBUTING.md
 | [HARDWARE_TESTING.md](HARDWARE_TESTING.md) | How to validate with a physical tool |
 | [DEVICE_AUTHORIZATION.md](DEVICE_AUTHORIZATION.md) | Plan for authorising tablets |
 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | Limitations and open risks |
-| [DECISIONS.md](DECISIONS.md), [adr/](adr/0000-template.md) | Why choices were made |
+| [DECISIONS.md](DECISIONS.md), [adr/](adr/0000-template.md), [ADR 0001: device drivers](adr/0001-device-driver-contract.md) | Why choices were made |
 | [GIT_WORKFLOW.md](GIT_WORKFLOW.md) | Branches, commits, pull requests, merging |
 | [RELEASE_PROCESS.md](RELEASE_PROCESS.md) | Phases and gates from commit to release, and rollback |
 | [PROTECTED_AREAS.md](PROTECTED_AREAS.md) | Files that need extra evidence, and why |

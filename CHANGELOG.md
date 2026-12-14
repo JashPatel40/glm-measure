@@ -10,6 +10,7 @@
 ### Changed
 - Release APKs are signed with a dedicated release key, never the debug key (tool/build_release.ps1; automatic build on main).
 - The Bluetooth diagnostics button is shown only in debug builds.
+- Bosch protocol code moved to lib/devices/bosch_glm behind a DeviceDriver contract (lib/devices/device_driver.dart). No behaviour change.
 ## 0.1.0 baseline candidate
 
 Android length capture for the Bosch GLM 100-25 C, offset calculations, persistent measurement history, blade and position inspections, manual comparisons, reports and backup/restore.

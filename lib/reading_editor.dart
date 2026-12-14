@@ -189,6 +189,7 @@ Future<SavedMeasurement?> editLaser(
     rawMeters: r.rawMeters,
     deviceId: r.deviceId,
     deviceName: r.deviceName,
+    driver: r.driver,
     source: r.source,
     id: r.id,
     inspectionId: r.inspectionId,
