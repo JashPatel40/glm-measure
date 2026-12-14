@@ -1,6 +1,7 @@
 import 'package:universal_ble/universal_ble.dart' show UniversalBle, BleDevice;
 import 'reading_editor.dart';
 import 'inspection_page.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'diagnostics.dart';
@@ -755,11 +756,13 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
             PopupMenuItem(value: true, child: Text('Restore backup')),
           ],
         ),
-        IconButton(
-          onPressed: backingUp ? null : diagnostics,
-          tooltip: 'Bluetooth diagnostics',
-          icon: const Icon(Icons.bug_report_outlined),
-        ),
+        // Testing aid: only in debug builds. Release APKs do not include it.
+        if (kDebugMode)
+          IconButton(
+            onPressed: backingUp ? null : diagnostics,
+            tooltip: 'Bluetooth diagnostics',
+            icon: const Icon(Icons.bug_report_outlined),
+          ),
       ],
     ),
     body: SafeArea(

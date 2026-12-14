@@ -46,26 +46,35 @@ Pre-releases named `main-<commit>` accumulate. They use no quota; delete old one
 
 Because the repository is private, only people with access can download. There is no public link.
 
-## Signing identity (read before the first automatic build)
-An APK can only update the app already installed on a phone when both are signed with the **same key**. A debug APK built on GitHub would otherwise get a new random key on every run and could not update your phone (it would also break the "keep the signing identity" rule).
+## Release key
+One key signs every APK we hand out: the automatic `main-<commit>` pre-releases and the tagged releases. **The debug key is never used for release builds**, and `build-apk.yml` refuses to publish an APK signed with an Android debug certificate.
 
-So the main build uses the project's own debug key, stored as a repository secret:
-1. On your PC, the key is `%USERPROFILE%\.android\debug.keystore`. It is a secret; do not paste it anywhere.
-2. Store it without displaying it (run this yourself, once, in PowerShell):
-   `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | gh secret set DEBUG_KEYSTORE_BASE64 -R JashPatel40/glm-measure`
-3. Until that secret exists the workflow does not build; it prints a warning explaining why.
+| | |
+|---|---|
+| Created | 11 Dec 2026, on the owner's PC |
+| Where | `%USERPROFILE%\.sendme-release\`: `sendme-release.jks` (the key) and `signing.env` (its passwords). Readable by the owner's Windows account only |
+| Type | RSA 4096, alias `sendme-release`, valid until 28 Apr 2054 |
+| Certificate SHA-256 | `6E:87:3D:08:A6:AB:56:C7:5F:B8:05:89:CA:B2:AB:78:40:8A:9F:9C:87:6C:D7:EB:E8:BC:16:52:0F:A8:45:A4` (public; compare with `apksigner verify --print-certs` to confirm an APK is genuine) |
 
-The main build is a **release-mode** APK (about 49 MB, optimised), signed with this same existing key. Checked on this PC on 10 Dec 2026: a release APK built that way has the same signing certificate as the debug builds already installed on the phone, so it installs over them as an update.
+**Back it up now.** This folder cannot be recreated. If it is lost, installed apps can never be updated in place. Copy the whole folder to two separate offline places (for example a USB stick and a password manager). Never put it in git, chat, e-mail or cloud notes; the validators block `.jks`, `.keystore` and `.env` files.
 
-A debug key is acceptable for internal testing. For anything you hand to other people, create a proper release key and sign with it (see below). A different key means existing installs must be migrated: export a backup, install the new build, restore.
+**Build locally:** `powershell -ExecutionPolicy Bypass -File tool/build_release.ps1` loads the key for that one build, builds `app-release.apk` and prints its SHA-256.
 
-**Release mode has not been validated on the Bosch yet.** It is optimised and behaves differently from the debug builds you have tested. Install the first main-<commit> build and run [HARDWARE_TESTING.md](HARDWARE_TESTING.md) before trusting it.
+**Let GitHub build it:** run `tool/set_release_secrets.ps1` once. It uploads `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD` and prints only their names. Until all four exist, **Build APK (main)** builds nothing and says why.
 
-## Signing for tagged releases
-- Secrets (set by the owner in the repository settings): `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`.
-- The key stays offline and backed up. Losing it means installed users cannot update in place.
-- **First signed release:** an app signed with a different key cannot replace the installed debug build. Export a backup, verify it, then migrate. Plan this once, before the first signed release.
-- `applicationId` and the signing identity are never changed casually. See [DATABASE.md](DATABASE.md).
+## Moving the installed app to the release key (one time)
+The app on the phone today is signed with the old debug key. Android refuses to update an app with an APK signed by a different key, so the first move needs a backup:
+1. In the app, menu, **Export backup**. Keep the file somewhere other than the phone.
+2. Uninstall the app. Its stored data is deleted with it.
+3. Install the release APK.
+4. Menu, **Restore backup**. Compare the number of readings and inspections with before.
+
+The backup holds history, inspections and templates. It does not hold the remembered-tool shortcut or the display settings (decimal places), so reconnect the tool and set those again. After this move every APK must be signed with the release key.
+
+## Release mode and the hardware
+A release APK is optimised and behaves differently from the debug builds tested so far. Run [HARDWARE_TESTING.md](HARDWARE_TESTING.md) on the first release APK before relying on it.
+
+The Bluetooth diagnostics button (bug icon) exists only in debug builds, so a release APK has no log screen. To capture a log on hardware, use a debug build (`flutter run` or `flutter build apk --debug`).
 
 ## Data checks before every release
 - The previous release's backup file restores on the new build.

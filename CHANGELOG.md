@@ -7,6 +7,9 @@
 - CI on every pull request; an automatic release-mode APK attached to a GitHub pre-release after a merge into main.
 
 
+### Changed
+- Release APKs are signed with a dedicated release key, never the debug key (tool/build_release.ps1; automatic build on main).
+- The Bluetooth diagnostics button is shown only in debug builds.
 ## 0.1.0 baseline candidate
 
 Android length capture for the Bosch GLM 100-25 C, offset calculations, persistent measurement history, blade and position inspections, manual comparisons, reports and backup/restore.
