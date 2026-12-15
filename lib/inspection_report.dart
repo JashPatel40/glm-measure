@@ -18,7 +18,11 @@ class InspectionCell {
     attempts.add(r);
     if (r['laser'] != null) {
       laser = SavedMeasurement.fromJson(r['laser']);
-      negativeVerified = r['negativeVerifiedAt'] is String;
+      final stamp = r['negativeVerifiedAt'];
+      negativeVerified = stamp is String && DateTime.tryParse(stamp) != null;
+      // A new laser reading starts a fresh comparison: the earlier manual
+      // reference stays in the attempts but is no longer the current one.
+      manual = null;
     }
     if (r['manualMm'] != null) {
       manual = (r['manualMm'] as num).toDouble();
@@ -66,7 +70,7 @@ class InspectionReportPage extends StatelessWidget {
     return '${mmText(l.resultMeters * 1000)}${l.offsetMillimeters == null
         ? " (raw)"
         : l.resultMm < 0
-        ? (r['negativeVerifiedAt'] is String ? " (verified negative)" : " (awaiting verification)")
+        ? (DateTime.tryParse(r['negativeVerifiedAt']?.toString() ?? '') != null ? " (verified negative)" : " (awaiting verification)")
         : ""}';
   }
 
@@ -230,10 +234,24 @@ class InspectionReportPage extends StatelessWidget {
         : laser.offsetMillimeters == null
         ? 'Laser · raw'
         : 'Laser';
+    Widget detail(String label, num? value) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 12,
+          children: [
+            Text(label, style: Theme.of(context).textTheme.bodyMedium),
+            Text(mmText(value), style: Theme.of(context).textTheme.titleSmall),
+          ],
+        ),
+      ),
+    );
     return ExpansionTile(
       key: ValueKey('reading-${row['at']}-$number'),
       tilePadding: EdgeInsets.zero,
-      childrenPadding: const EdgeInsets.only(left: 40, bottom: 12),
+      childrenPadding: const EdgeInsets.only(bottom: 12),
       leading: Text('$number.', style: Theme.of(context).textTheme.titleMedium),
       title: Text(
         attemptResult(row),
@@ -244,25 +262,11 @@ class InspectionReportPage extends StatelessWidget {
       ),
       children: [
         if (laser != null) ...[
-          ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Instrument reading'),
-            trailing: Text(mmText(laser.rawMeters * 1000)),
-          ),
+          detail('Raw distance', laser.rawMeters * 1000),
           if (laser.correctedMm != null)
-            ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Corrected distance'),
-              trailing: Text(mmText(laser.correctedMm)),
-            ),
-          ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Applied offset'),
-            trailing: Text(mmText(laser.offsetMillimeters)),
-          ),
+            detail('Corrected distance', laser.correctedMm),
+          if (laser.offsetMillimeters != null)
+            detail('Applied offset', laser.offsetMillimeters),
           Align(
             alignment: Alignment.centerLeft,
             child: Text(
@@ -313,10 +317,10 @@ class InspectionReportPage extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(22),
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
                           color: const Color(0xff123b42),
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -332,10 +336,11 @@ class InspectionReportPage extends StatelessWidget {
                                 color: Colors.white,
                               ),
                             ),
-                            Text(
-                              inspectionIdentity(s),
-                              style: const TextStyle(color: Colors.white),
-                            ),
+                            if (inspectionIdentity(s).isNotEmpty)
+                              Text(
+                                inspectionIdentity(s),
+                                style: const TextStyle(color: Colors.white),
+                              ),
                             const SizedBox(height: 16),
                             Text(
                               '${summary.measured} / ${summary.total} cells with clearance',
@@ -356,22 +361,22 @@ class InspectionReportPage extends StatelessWidget {
                       ),
                       const SizedBox(height: 12),
                       Text('Started ${localStamp(s['created'])}'),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Laser clearance range'),
-                        trailing: Text(
-                          range(summary.cells.values.map((c) => c.clearance)),
-                        ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Device clearance range',
+                        style: t.textTheme.titleSmall,
                       ),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Manual clearance range'),
-                        trailing: Text(
-                          range(summary.cells.values.map((c) => c.manual)),
-                        ),
+                      Text(range(summary.cells.values.map((c) => c.clearance))),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Manual clearance range',
+                        style: t.textTheme.titleSmall,
                       ),
-                      const Text(
-                        'Readings are listed newest first under each position. Tap a reading to view its calculation.',
+                      Text(range(summary.cells.values.map((c) => c.manual))),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Tap a reading to see its calculation.',
+                        style: t.textTheme.bodySmall,
                       ),
                     ],
                   );
@@ -388,7 +393,7 @@ class InspectionReportPage extends StatelessWidget {
                       ),
                     Card(
                       child: Padding(
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(12),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
