@@ -131,8 +131,9 @@ class MeasureBar extends StatelessWidget {
     this.retry,
     this.retryLabel = 'Retry save',
     this.locked = false,
+    this.error = false,
   });
-  final bool ready, busy, locked;
+  final bool ready, busy, locked, error;
   final VoidCallback measure, connect;
   final VoidCallback? cancel, retry;
   final String message, retryLabel;
@@ -160,7 +161,7 @@ class MeasureBar extends StatelessWidget {
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: retry != null
+                      color: error || retry != null
                           ? colors.error
                           : colors.onSurfaceVariant,
                     ),
@@ -179,7 +180,7 @@ class MeasureBar extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
-                                color: retry != null
+                                color: error || retry != null
                                     ? colors.error
                                     : colors.onSurfaceVariant,
                               ),

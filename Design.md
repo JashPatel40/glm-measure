@@ -89,11 +89,15 @@ Keep the capture-time offset and original raw precision. Round for display only.
 | Disconnected | **Connect laser measure** opens the tool picker | No measurement starts |
 | Ready | Use **Capture new reading** or the physical tool button | A fresh accepted event starts automatic saving |
 | Measuring | Show the active target and **Cancel** | Lock position changes while a phone request is pending |
+| Target too close | Show a red message to increase the distance to at least 80 mm and retry | Reject a confirmed positive raw distance below 80 mm immediately. Never test the adjusted clearance against this minimum. Keep the previous result. |
+| No usable response | After five seconds, suggest checking the minimum distance and retrying in the app | Enable capture again. Do not assume the cause, write a failed reading or change positions. |
 | Saving | Show progress in the fixed bar | Queue attempts and use the same ID for the assigned attempt and its History copy |
 | Saved | Update the readout and attempts | Keep the same blade and position ready for another reading |
 | Inspection write failed | Show **Retry save** beside the warning | Retain the queued attempt and reuse its ID on retry |
 | History write failed | Open **History** and tap **Retry** | Retain the inspection copy and keep the current position |
 | Cancelled or timed out | Start a new app capture or reconnect to resume assignment | Late distances go to History as unassigned while assignment is paused |
+
+Show a measurement warning for 12 seconds after the latest failure in Inspect, Measure and the offset editor. Keep retry available immediately. Clear the warning on retry or a valid result. Expiry only changes the display. Late readings after a timeout still go to History as unassigned until a new app capture or reconnection.
 
 A device result needs no extra Save tap. Manual values require explicit confirmation. History and inspection records are separate copies. Removing a History item leaves its inspection copy intact.
 

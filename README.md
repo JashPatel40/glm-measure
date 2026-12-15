@@ -26,6 +26,8 @@ Select the blade and position. Use the physical Bosch button or the fixed **Capt
 
 The selected blade and position stay in place after each reading. Use **Next cell**, the previous button or the diagram when ready to move. Changing positions never fires the laser.
 
+The [GLM 100-25 C specifications](https://www.bosch-professional.com/in/en/products/glm-100-25-c-0601072YK0) give a minimum distance of 80 mm and a maximum measurement time of four seconds. A valid single-length packet below the minimum ends the request immediately. The limit applies to the raw distance before any offset. If the tool sends no usable result, the app unlocks capture after five seconds and asks you to check the distance. A missing response alone does not establish the cause.
+
 After a cancelled or timed-out request, late readings go to History as unassigned. Start a fresh app capture or reconnect to resume position assignment. For a failed inspection write use **Retry save**. For a pending History copy open **History** and tap **Retry**.
 
 The app stores inspections in a separate versioned JSON file in its documents directory and replaces it after each successful save. Each assigned reading includes its original capture time, unit, raw distance and applied offset. Keep the app installed to retain local records.

@@ -40,6 +40,12 @@ abstract class DeviceDriver {
   /// otherwise null.
   double? decodeDistance(Uint8List frame);
 
+  /// Only report an error for a recognised, complete measurement result.
+  String? distanceError(Uint8List frame) => null;
+  String get noReadingMessage =>
+      'No reading received. Check the target and try again.';
+  Duration get captureTimeout => const Duration(seconds: 15);
+
   /// True when [frame] reports that the laser has just turned on, so a second
   /// press of the measure key takes the reading.
   bool isLaserReady(Uint8List frame);

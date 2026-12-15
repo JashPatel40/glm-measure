@@ -699,10 +699,12 @@ class InspectionPageState extends State<InspectionPage> {
     } catch (e) {
       if (mounted) {
         setState(
-          () => captureStatus = e
-              .toString()
-              .replaceFirst('Bad state: ', '')
-              .replaceFirst('TimeoutException: ', ''),
+          () => captureStatus = widget.tool.captureIssue != null
+              ? ''
+              : e
+                    .toString()
+                    .replaceFirst('Bad state: ', '')
+                    .replaceFirst('TimeoutException: ', ''),
         );
       }
       widget.tool.record('Capture failed: $e');
@@ -1244,8 +1246,10 @@ class InspectionPageState extends State<InspectionPage> {
     final failed = pendingAttempt != null && !writing && !savingCapture;
     final message = failed
         ? 'Inspection save failed. Reading queued.'
+        : tool.captureIssue != null
+        ? tool.captureIssue!
         : tool.assignmentPaused
-        ? 'Capture stopped · use the app or reconnect to resume assignment'
+        ? 'Tap Capture new reading to resume this inspection.'
         : writing || pendingAttempt != null
         ? 'Saving…'
         : captureStatus.isNotEmpty
@@ -1258,6 +1262,7 @@ class InspectionPageState extends State<InspectionPage> {
       bar: MeasureBar(
         ready: tool.canPressMeasure && !tool.bluetoothOff,
         busy: capturing,
+        error: tool.captureIssue != null,
         locked: controlsLocked || tool.busy,
         measure: capture,
         connect: widget.onConnect,

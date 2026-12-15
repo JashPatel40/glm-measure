@@ -443,6 +443,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         ).showSnackBar(const SnackBar(content: Text('Capture cancelled')));
     } catch (e) {
       session.record('Capture failed: $e');
+      if (session.captureIssue != null) return;
       if (mounted)
         ScaffoldMessenger.of(
           context,
@@ -646,6 +647,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         MeasureBar(
           ready: ready,
           busy: active,
+          error: session.captureIssue != null,
           locked:
               session.busy ||
               offsetMode && offset.text.isNotEmpty && !valid && ready,
@@ -661,6 +663,8 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
           retryLabel: 'Retry',
           message: active
               ? 'Waiting for the instrument'
+              : session.captureIssue != null
+              ? session.captureIssue!
               : historyError
               ? 'History unavailable'
               : writeError

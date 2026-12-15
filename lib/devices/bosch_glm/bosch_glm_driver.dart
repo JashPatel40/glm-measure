@@ -36,5 +36,16 @@ class BoschGlmDriver extends DeviceDriver {
   double? decodeDistance(Uint8List frame) => capturedDistance(frame);
 
   @override
+  String? distanceError(Uint8List frame) => boschDistanceError(frame);
+
+  // Bosch specifies up to four seconds. Allow another second for Bluetooth.
+  @override
+  Duration get captureTimeout => const Duration(seconds: 5);
+
+  @override
+  String get noReadingMessage =>
+      'No reading received. Check the 80 mm minimum distance and retry in the app.';
+
+  @override
   bool isLaserReady(Uint8List frame) => capturedLaserReady(frame);
 }

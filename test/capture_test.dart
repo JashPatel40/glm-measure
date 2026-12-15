@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:glm_measure/diagnostics.dart';
 import 'package:glm_measure/devices/bosch_glm/bosch_protocol.dart';
 import 'inspection_test.dart' show TestTool;
 
@@ -14,6 +15,17 @@ const readings = [
   'c0 55 10 04 08 f2 01 b8 8d c2 3f 00 00 00 00 00 00 00 00 34',
   'c0 55 10 04 08 f3 01 19 73 c3 3f 00 00 00 00 00 00 00 00 50',
 ];
+
+// Boundary test only. Substitute a length in an observed result layout.
+Uint8List resultWithLength(double meters) {
+  final bytes = packet(readings.first);
+  ByteData.sublistView(bytes).setFloat32(7, meters, Endian.little);
+  for (var crc = 0; crc <= 255; crc++) {
+    bytes.last = crc;
+    if (validBoschStatus(bytes)) return bytes;
+  }
+  throw StateError('Invalid test frame');
+}
 
 class ReplayTool extends TestTool {
   int writes = 0;
@@ -31,6 +43,32 @@ class ReplayTool extends TestTool {
 }
 
 void main() {
+  test(
+    'short distance ends request immediately without overwriting the last result',
+    () async {
+      final tool = ReplayTool()..respond = false;
+      tool.emitDistance(.5);
+      final request = tool.requestMeasurement();
+      final short = resultWithLength(.079);
+      tool.receiveBoschFrame('glm', packet('c0 11 00 3a'));
+      tool.receiveBoschFrame('glm', Uint8List.fromList(short)..[7] ^= 1);
+      expect(tool.captureIssue, isNull);
+      expect(tool.requestPending, isTrue);
+      tool.receiveBoschFrame('glm', short);
+      await expectLater(request, throwsA(isA<MeasurementRejected>()));
+      expect(tool.captureIssue, contains('80 mm'));
+      expect(tool.lastMeters, .5);
+      expect(tool.readingRevision, 1);
+      expect(tool.busy, isFalse);
+      expect(tool.assignmentPaused, isFalse);
+      final retry = tool.requestMeasurement();
+      tool.receiveBoschFrame('glm', resultWithLength(.080));
+      expect((await retry).meters, closeTo(.080, 1e-7));
+      expect(tool.captureIssue, isNull);
+      tool.dispose();
+    },
+  );
+
   test(
     'permanent laser physical and remote results are both fresh; laser-off status cannot replay them',
     () {

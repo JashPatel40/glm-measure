@@ -24,6 +24,13 @@ class DeviceReading {
 
 class MeasurementCancelled implements Exception {}
 
+class MeasurementRejected implements Exception {
+  const MeasurementRejected(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
 class Diagnostics extends ChangeNotifier {
   Diagnostics({this.driver = const BoschGlmDriver()});
 
@@ -128,6 +135,7 @@ class Diagnostics extends ChangeNotifier {
     if (off == bluetoothOff) return;
     bluetoothOff = off;
     if (off) {
+      _setCaptureIssue(null);
       _timer?.cancel();
       _scan?.cancel();
       scanning = false;
@@ -144,6 +152,20 @@ class Diagnostics extends ChangeNotifier {
   // A late result has no reliable position identifier. Keep it in general
   // history until the operator starts a fresh request or reconnects.
   bool assignmentPaused = false;
+  Timer? _issueTimer;
+  String? _captureIssue;
+  String? get captureIssue => _captureIssue;
+
+  void _setCaptureIssue(String? message) {
+    _issueTimer?.cancel();
+    _captureIssue = message;
+    if (message == null || _closed) return;
+    _issueTimer = Timer(const Duration(seconds: 12), () {
+      _captureIssue = null;
+      update();
+    });
+  }
+
   void cancelMeasurement() {
     final active = _capture;
     if (active != null && !active.isCompleted) {
@@ -170,6 +192,7 @@ class Diagnostics extends ChangeNotifier {
         return;
       }
       lastFrame[id] = packet;
+      _setCaptureIssue(null);
       lastDeviceId = id;
       receivedAt = DateTime.now();
       lastMeters = meters;
@@ -178,19 +201,24 @@ class Diagnostics extends ChangeNotifier {
     } else if (driver.isLaserReady(bytes)) {
       laserReadyRevision++;
       record('Laser ready, revision $laserReadyRevision');
+    } else if (driver.distanceError(bytes) case final message?) {
+      final active = _capture;
+      if (active?.isCompleted == true) return;
+      _setCaptureIssue(message);
+      active?.completeError(MeasurementRejected(message));
+      record(message);
     } else if (bytes.length == 20) {
       record('Status frame without a supported distance: ${hexPacket(bytes)}');
     }
   }
 
-  Future<DeviceReading> requestMeasurement({
-    Duration timeout = const Duration(seconds: 15),
-  }) async {
+  Future<DeviceReading> requestMeasurement({Duration? timeout}) async {
     if (busy)
       throw StateError('Another tool operation is in progress. Try again.');
     if (!canPressMeasure || device == null)
       throw StateError('Connect the Bosch before measuring.');
     final result = Completer<DeviceReading>();
+    _setCaptureIssue(null);
     assignmentPaused = false;
     _capture = result;
     final id = device!.deviceId, connection = connectionRevision;
@@ -233,14 +261,11 @@ class Diagnostics extends ChangeNotifier {
 
     addListener(changed);
     busy = true;
-    final timer = Timer(timeout, () {
+    final timer = Timer(timeout ?? driver.captureTimeout, () {
       if (!result.isCompleted) {
         assignmentPaused = true;
-        result.completeError(
-          TimeoutException(
-            'No fresh distance arrived. Check the target and retry capture.',
-          ),
-        );
+        _setCaptureIssue(driver.noReadingMessage);
+        result.completeError(TimeoutException(captureIssue));
       }
     });
     // Attach the future handler before writing: a BLE response may arrive during write.
@@ -259,8 +284,8 @@ class Diagnostics extends ChangeNotifier {
     sendFirst();
     try {
       return await response;
-    } catch (_) {
-      assignmentPaused = true;
+    } catch (error) {
+      if (error is! MeasurementRejected) assignmentPaused = true;
       rethrow;
     } finally {
       timer.cancel();
@@ -389,6 +414,7 @@ class Diagnostics extends ChangeNotifier {
     await clearListeners();
     connectionRevision++;
     assignmentPaused = false;
+    _setCaptureIssue(null);
     device = target;
     _bosch = null;
     lastMeters = null;
@@ -399,6 +425,7 @@ class Diagnostics extends ChangeNotifier {
     final link = target.connectionChangeStream.listen((change) {
       connected = change.isConnected;
       if (!connected) {
+        _setCaptureIssue(null);
         connectionRevision++;
         _bosch = null;
         lastMeters = null;
@@ -497,6 +524,7 @@ class Diagnostics extends ChangeNotifier {
     lastMeters = null;
     connectionRevision++;
     connected = false;
+    _setCaptureIssue(null);
     await clearListeners();
     status = 'Disconnected';
     record(status);
@@ -506,6 +534,7 @@ class Diagnostics extends ChangeNotifier {
   void dispose() {
     cancelMeasurement();
     _closed = true;
+    _issueTimer?.cancel();
     _timer?.cancel();
     _scan?.cancel();
     _availability?.cancel();

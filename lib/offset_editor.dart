@@ -85,7 +85,11 @@ class _OffsetEditorState extends State<OffsetEditor> {
       if (mounted) setState(() => message = 'Measurement cancelled.');
     } catch (e) {
       if (mounted) {
-        setState(() => message = e.toString().replaceFirst('Bad state: ', ''));
+        setState(
+          () => message = widget.tool.captureIssue == null
+              ? e.toString().replaceFirst('Bad state: ', '')
+              : '',
+        );
       }
     } finally {
       if (mounted) setState(() => measuring = false);
@@ -274,12 +278,17 @@ class _OffsetEditorState extends State<OffsetEditor> {
                     if (measuring) const LinearProgressIndicator(),
                     const SizedBox(height: 8),
                     Text(
-                      message.isNotEmpty
-                          ? message
-                          : ready
-                          ? 'You can also use the button on the tool.'
-                          : 'Connect to measure the offset with your tool.',
-                      style: theme.textTheme.bodySmall,
+                      widget.tool.captureIssue ??
+                          (message.isNotEmpty
+                              ? message
+                              : ready
+                              ? 'You can also use the button on the tool.'
+                              : 'Connect to measure the offset with your tool.'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: widget.tool.captureIssue != null
+                            ? theme.colorScheme.error
+                            : null,
+                      ),
                       textAlign: TextAlign.center,
                     ),
                     if (!pinActions) ...[const SizedBox(height: 16), actions],

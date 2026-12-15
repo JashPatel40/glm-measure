@@ -9,7 +9,7 @@ import 'package:glm_measure/instrument_theme.dart';
 import 'package:glm_measure/main.dart';
 import 'package:glm_measure/measurement_history.dart';
 
-import 'capture_test.dart' show packet, ready, readings;
+import 'capture_test.dart' show packet, ready, readings, resultWithLength;
 import 'inspection_test.dart' show TestTool;
 import 'widget_test.dart' show TestHistory;
 
@@ -273,6 +273,60 @@ void main() {
       await tester.tap(find.text('Next cell'));
       await tester.pumpAndSettle();
       expect(state(tester).position, 2);
+    },
+  );
+
+  testWidgets(
+    'short and silent captures unlock retry without saving an attempt',
+    (tester) async {
+      await open(tester);
+      final capture = find.text('Capture new reading');
+      await tester.tap(capture);
+      await tester.pump();
+      tool.receiveBoschFrame('glm', resultWithLength(.05));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Target too close'), findsOneWidget);
+      await tester.tap(capture);
+      await tester.pump(const Duration(seconds: 4));
+      expect(tool.requestPending, isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('80 mm minimum'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 11));
+      expect(find.textContaining('80 mm minimum'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.textContaining('80 mm minimum'), findsNothing);
+      expect(tool.assignmentPaused, isTrue);
+      expect(attempts(), isEmpty);
+      expect(history.rows, isEmpty);
+      await tester.tap(capture);
+      await tester.pump();
+      tool.receiveBoschFrame('glm', packet(readings.first));
+      await settleSave(tester);
+      expect(attempts(), hasLength(1));
+      expect(history.rows, hasLength(1));
+      expect(tool.writes, 3);
+    },
+  );
+
+  testWidgets(
+    'offset error disappears twelve seconds after the latest failure',
+    (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Inspection offset'));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.text('Measure offset'));
+        await tester.pump();
+        tool.receiveBoschFrame('glm', resultWithLength(.05));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 7));
+        expect(find.textContaining('Target too close'), findsWidgets);
+      }
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.textContaining('Target too close'), findsNothing);
+      expect(find.text('Measure offset').hitTestable(), findsOneWidget);
+      expect(history.rows, isEmpty);
     },
   );
 
