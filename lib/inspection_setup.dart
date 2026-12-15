@@ -63,6 +63,7 @@ Future<Setup?> positionEditor(BuildContext context, Setup s, int p) async {
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text('Edit position $p'),
+      scrollable: true,
       content: Form(
         key: key,
         child: Column(
@@ -75,8 +76,10 @@ Future<Setup?> positionEditor(BuildContext context, Setup s, int p) async {
                 hintText: 'Position $p',
               ),
               maxLength: 80,
+              textInputAction: TextInputAction.next,
               onSaved: (v) => name = v!.trim(),
             ),
+            const SizedBox(height: 12),
             TextFormField(
               initialValue: angle,
               decoration: const InputDecoration(
@@ -145,7 +148,7 @@ class SetupChooser extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
           child: Text(title, style: Theme.of(context).textTheme.titleSmall),
         ),
         for (final s in rows)
@@ -228,7 +231,7 @@ class _TemplateState extends State<TemplateEditor> {
       child: Form(
         key: form,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -239,45 +242,51 @@ class _TemplateState extends State<TemplateEditor> {
                 onSaved: (v) => name = v!.trim(),
               ),
               for (final key in ['machine', 'blades', 'positions', 'offsetMm'])
-                TextFormField(
-                  initialValue: config[key]?.toString() ?? '',
-                  keyboardType: key == 'machine'
-                      ? TextInputType.text
-                      : const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: {
-                      'machine': 'Machine (optional)',
-                      'blades': 'Blades',
-                      'positions': 'Positions',
-                      'offsetMm': 'Default offset (mm, optional)',
-                    }[key],
-                  ),
-                  validator: (v) {
-                    if (key == 'machine') return null;
-                    if (key == 'offsetMm') {
-                      if (v!.trim().isEmpty) return null;
-                      final d = double.tryParse(v.trim());
-                      return d != null && d.isFinite && d >= 0
+                Padding(
+                  padding: const EdgeInsets.only(top: 18),
+                  child: TextFormField(
+                    initialValue: config[key]?.toString() ?? '',
+                    keyboardType: key == 'machine'
+                        ? TextInputType.text
+                        : const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: {
+                        'machine': 'Machine (optional)',
+                        'blades': 'Blades',
+                        'positions': 'Positions',
+                        'offsetMm': 'Default offset (mm)',
+                      }[key],
+                      helperText: key == 'offsetMm'
+                          ? 'Leave blank for raw distance.'
+                          : null,
+                    ),
+                    validator: (v) {
+                      if (key == 'machine') return null;
+                      if (key == 'offsetMm') {
+                        if (v!.trim().isEmpty) return null;
+                        final d = double.tryParse(v.trim());
+                        return d != null && d.isFinite && d >= 0
+                            ? null
+                            : 'Enter a non-negative offset';
+                      }
+                      final n = int.tryParse(v ?? '');
+                      return n != null && n >= 1 && n <= 64
                           ? null
-                          : 'Enter a non-negative offset';
-                    }
-                    final n = int.tryParse(v ?? '');
-                    return n != null && n >= 1 && n <= 64
-                        ? null
-                        : 'Enter 1 to 64';
-                  },
-                  onChanged: (v) {
-                    if (key == 'positions') {
-                      final n = int.tryParse(v);
-                      if (n != null && n > 0 && n <= 64)
-                        setState(() => config[key] = n);
-                    }
-                  },
-                  onSaved: (v) => config[key] = key == 'machine'
-                      ? v!.trim()
-                      : key == 'offsetMm'
-                      ? double.tryParse(v!.trim())
-                      : int.parse(v!),
+                          : 'Enter 1 to 64';
+                    },
+                    onChanged: (v) {
+                      if (key == 'positions') {
+                        final n = int.tryParse(v);
+                        if (n != null && n > 0 && n <= 64)
+                          setState(() => config[key] = n);
+                      }
+                    },
+                    onSaved: (v) => config[key] = key == 'machine'
+                        ? v!.trim()
+                        : key == 'offsetMm'
+                        ? double.tryParse(v!.trim())
+                        : int.parse(v!),
+                  ),
                 ),
               const SizedBox(height: 16),
               Text(

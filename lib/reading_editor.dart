@@ -11,8 +11,8 @@ class ReadingMenu extends StatelessWidget {
     enabled: enabled,
     tooltip: 'Reading options',
     onSelected: onSelected,
-    itemBuilder: (_) => const [
-      PopupMenuItem(
+    itemBuilder: (_) => [
+      const PopupMenuItem(
         value: 'edit',
         child: ListTile(
           leading: Icon(Icons.edit_outlined),
@@ -22,8 +22,10 @@ class ReadingMenu extends StatelessWidget {
       PopupMenuItem(
         value: 'delete',
         child: ListTile(
-          leading: Icon(Icons.delete_outline),
-          title: Text('Delete reading'),
+          iconColor: Theme.of(context).colorScheme.error,
+          textColor: Theme.of(context).colorScheme.error,
+          leading: const Icon(Icons.delete_outline),
+          title: const Text('Delete reading'),
         ),
       ),
     ],
@@ -32,12 +34,16 @@ class ReadingMenu extends StatelessWidget {
 
 Future<bool> confirmReadingDeletion(
   BuildContext context,
-  String detail,
-) async =>
+  String detail, {
+  int count = 1,
+}) async =>
     await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete this reading?'),
+        scrollable: true,
+        title: Text(
+          count == 1 ? 'Delete this reading?' : 'Delete $count readings?',
+        ),
         content: Text(detail),
         actions: [
           TextButton(
@@ -45,8 +51,12 @@ Future<bool> confirmReadingDeletion(
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete reading'),
+            child: Text(count == 1 ? 'Delete reading' : 'Delete readings'),
           ),
         ],
       ),
@@ -83,59 +93,60 @@ class _FieldsState extends State<ReadingFields> {
   final values = <String, String>{};
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: SingleChildScrollView(
-      child: Form(
-        key: key,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (widget.hint != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(widget.hint!),
-              ),
-            for (final f in widget.fields.entries)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: TextFormField(
-                  initialValue: f.value,
-                  maxLength: widget.textOnly ? 80 : null,
-                  decoration: InputDecoration(
-                    labelText: f.key,
-                    suffixText: widget.textOnly
-                        ? null
-                        : (widget.fieldUnits[f.key] ?? widget.unit),
-                    border: const OutlineInputBorder(),
-                  ),
-                  keyboardType: widget.textOnly
-                      ? TextInputType.text
-                      : const TextInputType.numberWithOptions(decimal: true),
-                  validator: (input) {
-                    final v = input?.trim() ?? '';
-                    if (v.isEmpty)
-                      return widget.optional.contains(f.key)
-                          ? null
-                          : 'Required';
-                    final customError = widget.validateField?.call(f.key, v);
-                    if (customError != null) return customError;
-                    if (widget.textOnly) return null;
-                    final n = double.tryParse(v);
-                    return n != null &&
-                            n.isFinite &&
-                            n >= 0 &&
-                            toMillimeters(
-                              n,
-                              widget.fieldUnits[f.key] ?? widget.unit,
-                            ).isFinite
-                        ? null
-                        : 'Enter a finite, non-negative distance';
-                  },
-                  onSaved: (v) => values[f.key] = v!.trim(),
+    scrollable: true,
+    insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+    title: Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
+    content: Form(
+      key: key,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.hint != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(widget.hint!),
+            ),
+          for (final f in widget.fields.entries)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: TextFormField(
+                initialValue: f.value,
+                textInputAction: f.key == widget.fields.keys.last
+                    ? TextInputAction.done
+                    : TextInputAction.next,
+                maxLength: widget.textOnly ? 80 : null,
+                decoration: InputDecoration(
+                  labelText: f.key,
+                  suffixText: widget.textOnly
+                      ? null
+                      : (widget.fieldUnits[f.key] ?? widget.unit),
+                  floatingLabelBehavior: FloatingLabelBehavior.always,
                 ),
+                keyboardType: widget.textOnly
+                    ? TextInputType.text
+                    : const TextInputType.numberWithOptions(decimal: true),
+                validator: (input) {
+                  final v = input?.trim() ?? '';
+                  if (v.isEmpty)
+                    return widget.optional.contains(f.key) ? null : 'Required';
+                  final customError = widget.validateField?.call(f.key, v);
+                  if (customError != null) return customError;
+                  if (widget.textOnly) return null;
+                  final n = double.tryParse(v);
+                  return n != null &&
+                          n.isFinite &&
+                          n >= 0 &&
+                          toMillimeters(
+                            n,
+                            widget.fieldUnits[f.key] ?? widget.unit,
+                          ).isFinite
+                      ? null
+                      : 'Enter a finite, non-negative distance';
+                },
+                onSaved: (v) => values[f.key] = v!.trim(),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     ),
     actions: [

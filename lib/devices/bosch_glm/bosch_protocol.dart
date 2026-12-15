@@ -21,18 +21,40 @@ bool validBoschStatus(Uint8List frame) {
   return checksum == frame.last;
 }
 
-double? capturedDistance(Uint8List frame) {
+double? _singleLength(Uint8List frame) {
   // Match the single-length result independently of its reference bits.
   // In permanent laser mode the result retains the laser-on flag (09).
   if (!validBoschStatus(frame) ||
       (frame[3] >> 2) != 1 ||
       (frame[4] & 0xfe) != 8)
     return null;
-  final meters = ByteData.sublistView(frame).getFloat32(7, Endian.little);
-  // 0.080 m is encoded slightly below 0.08 in IEEE binary32.
-  return meters.isFinite && meters >= 0.079999998 && meters <= 100
+  return ByteData.sublistView(frame).getFloat32(7, Endian.little);
+}
+
+// 0.080 m is encoded slightly below 0.08 in IEEE binary32.
+const _minimumMeters = 0.079999998;
+
+double? capturedDistance(Uint8List frame) {
+  final meters = _singleLength(frame);
+  return meters != null &&
+          meters.isFinite &&
+          meters >= _minimumMeters &&
+          meters <= 100
       ? meters
       : null;
+}
+
+String? boschDistanceError(Uint8List frame) {
+  final meters = _singleLength(frame);
+  if (meters == null) return null;
+  if (!meters.isFinite || meters <= 0) {
+    return 'Invalid reading. Check the 80 mm minimum distance and try again.';
+  }
+  if (meters < _minimumMeters) {
+    return 'Target too close. Increase the distance to at least 80 mm and retry.';
+  }
+  if (meters > 100) return 'Target beyond 100 m. Move closer and try again.';
+  return null;
 }
 
 bool capturedLaserReady(Uint8List frame) =>
