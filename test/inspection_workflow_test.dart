@@ -103,12 +103,6 @@ void main() {
     );
   }
 
-  Future<void> enable(WidgetTester tester) async {
-    await tester.ensureVisible(find.byType(Switch));
-    await tester.tap(find.byType(Switch));
-    await waitFor(tester, () => state(tester).autoAdvance);
-  }
-
   List attempts() => jsonDecode(file.readAsStringSync())[0]['attempts'] as List;
 
   testWidgets(
@@ -244,11 +238,10 @@ void main() {
       expect(find.textContaining('− manual   -0.200 mm'), findsOneWidget);
       expect(tester.getTopLeft(button), top);
       expect(button.hitTestable(), findsOneWidget);
-      await enable(tester);
       await tester.pumpWidget(const SizedBox());
       tool = CountingTool();
       await open(tester, create: false);
-      expect(state(tester).autoAdvance, isTrue);
+      expect(find.byType(Switch), findsNothing);
       expect(find.textContaining('− manual   -0.200 mm'), findsOneWidget);
       expect(attempts().length, 5);
       expect(tool.writes, 0);
@@ -256,10 +249,12 @@ void main() {
   );
 
   testWidgets(
-    'confirmed results advance once, ignore duplicates and stop at the final cell',
+    'device retakes stay on the selected cell even with the old preference enabled',
     (tester) async {
+      File(
+        '${file.path}.preferences.json',
+      ).writeAsStringSync('[{"autoAdvance":true}]');
       await open(tester);
-      await enable(tester);
       tool.receiveBoschFrame('glm', packet(ready));
       await tester.pump();
       expect(attempts(), isEmpty);
@@ -268,18 +263,16 @@ void main() {
         await settleSave(tester);
         tool.receiveBoschFrame('glm', packet(readings[i]));
         await tester.pump();
-        final expected = i == 3 ? 3 : i + 1;
-        expect(
-          (state(tester).blade, state(tester).position),
-          (expected ~/ 2 + 1, expected % 2 + 1),
-        );
+        expect((state(tester).blade, state(tester).position), (1, 1));
         expect(attempts().length, i + 1);
         expect(history.rows.length, i + 1);
         expect(history.rows.first.id, attempts().last['id']);
       }
       expect(tool.writes, 0);
-      expect(find.text('4 of 4 recorded'), findsOneWidget);
-      expect(find.textContaining('All positions recorded'), findsOneWidget);
+      expect(find.text('1 of 4 recorded'), findsOneWidget);
+      await tester.tap(find.text('Next cell'));
+      await tester.pumpAndSettle();
+      expect(state(tester).position, 2);
     },
   );
 
@@ -287,7 +280,6 @@ void main() {
     'pending request locks position and cancelled response stays unassigned',
     (tester) async {
       await open(tester);
-      await enable(tester);
       await tester.tap(find.text('Capture new reading'));
       await tester.pump();
       expect(tool.writes, 1);
@@ -313,7 +305,6 @@ void main() {
       final failing = FailingHistory();
       history = failing;
       await open(tester);
-      await enable(tester);
       tool.emitDistance(.123);
       await settleSave(tester);
       expect(state(tester).position, 1);
@@ -333,7 +324,6 @@ void main() {
     'failed inspection snapshot stays pending and retries without duplication',
     (tester) async {
       await open(tester);
-      await enable(tester);
       final blocker = Directory('${file.path}.tmp')..createSync();
       tool.emitDistance(.123);
       await waitFor(
@@ -348,7 +338,7 @@ void main() {
       await settleSave(tester);
       expect(attempts().length, 1);
       expect(history.rows.length, 1);
-      expect(state(tester).position, 2);
+      expect(state(tester).position, 1);
     },
   );
 
@@ -361,7 +351,6 @@ void main() {
         offset: null,
         brightness: Brightness.dark,
       );
-      await enable(tester);
       tool.emitDistance(.12);
       await settleSave(tester);
       expect(state(tester).position, 1);
@@ -423,8 +412,14 @@ void main() {
     'general captures use their original offset and stay out of hidden inspections',
     (tester) async {
       await open(tester);
+      tool.emitDistance(.145);
+      await settleSave(tester);
       await tester.tap(find.byIcon(Icons.straighten).first);
       await tester.pumpAndSettle();
+      expect(find.text('Recent measurements'), findsNothing);
+      expect(find.text('View all'), findsNothing);
+      expect(find.text('Waiting for a fresh reading'), findsOneWidget);
+      expect(find.text('45.000 mm'), findsNothing);
       await tester.tap(find.text('Offset'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '75');
@@ -433,47 +428,33 @@ void main() {
       await tester.pump();
       tool.emitDistance(.092);
       await tester.pumpAndSettle();
-      expect(history.rows.single.resultMm, closeTo(17, 1e-9));
-      expect(history.rows.single.inspectionId, isNull);
+      expect(history.rows.first.resultMm, closeTo(17, 1e-9));
+      expect(history.rows.first.inspectionId, isNull);
       await tester.enterText(find.byType(TextField), '95');
       await tester.pump();
       expect(find.text('17.000 mm'), findsWidgets);
       tool.emitDistance(.092);
       await tester.pumpAndSettle();
-      expect(history.rows.map((r) => r.offsetMillimeters), [95, 75]);
-      expect(find.text('-3.000 mm'), findsWidgets);
-      expect(attempts(), isEmpty);
+      expect(history.rows.map((r) => r.offsetMillimeters), [95, 75, 100]);
+      expect(find.text('-3.000 mm'), findsOneWidget);
+      expect(find.text('17.000 mm'), findsNothing);
+      expect(attempts(), hasLength(1));
       expect(tool.writes, 1);
     },
   );
 
-  test(
-    'invalid verification cannot qualify a negative result for advancement',
-    () {
-      final cell = InspectionCell()
-        ..add({
-          'laser': SavedMeasurement(
-            savedAt: DateTime(2026),
-            rawMeters: .09,
-            offsetMillimeters: 95,
-            unit: 'mm',
-          ).toJson(),
-          'negativeVerifiedAt': 'invalid',
-        });
-      expect(cell.clearance, isNull);
-      expect(cell.measured, isFalse);
-    },
-  );
-
-  test('advance skips completed cells and never wraps', () {
-    final summary = InspectionSummary({
-      'blades': 2,
-      'positions': 2,
-      'attempts': [
-        {'blade': 1, 'position': 2, 'manualMm': 2.0},
-      ],
-    });
-    expect(summary.nextPending(1, 1), (2, 1));
-    expect(summary.nextPending(2, 2), isNull);
+  test('invalid verification leaves a negative result incomplete', () {
+    final cell = InspectionCell()
+      ..add({
+        'laser': SavedMeasurement(
+          savedAt: DateTime(2026),
+          rawMeters: .09,
+          offsetMillimeters: 95,
+          unit: 'mm',
+        ).toJson(),
+        'negativeVerifiedAt': 'invalid',
+      });
+    expect(cell.clearance, isNull);
+    expect(cell.measured, isFalse);
   });
 }

@@ -6,7 +6,9 @@ Contributing: read [CONTRIBUTING.md](CONTRIBUTING.md) first. The documentation i
 
 ### Data protection
 
-History is grouped by date. Tap a reading card to select it, or select all for one date; deleting History does not affect assigned inspection readings. New readings are staged in a flushed local journal before committing a JSON snapshot. On startup, staged records are recovered by ID without inserting duplicates. A negative calculated clearance is retained but requires verification and does not complete an inspection cell.
+History groups readings by local date. Choose **Filter by date** for today, a single day or an inclusive range. Tap the date filter to change it or the **×** beside it to clear it. Changing the filter clears the selection. Tap a reading to select it, or tap anywhere on **Select all for this date**. The red **Delete selected** action asks for confirmation and only affects that date. Assigned inspection copies stay intact.
+
+New readings are staged in a flushed local journal before committing a JSON snapshot. On startup, staged records are recovered by ID without inserting duplicates. A negative calculated clearance is retained but requires verification and does not complete an inspection cell.
 
 Use the app bar's **Backup and restore** menu with the Bosch disconnected and saves finished. Export to a file using Android's document picker. Restore merges history, inspection attempts and templates without replacing existing records. Keep a separate copy outside the phone. Restore can be retried if interrupted; it is not a transaction across all three files.
 
@@ -14,7 +16,7 @@ Use the app bar's **Backup and restore** menu with the Bosch disconnected and sa
 
 Debug APKs keep the existing debug signing identity. Release builds no longer use debug signing. Set `SENDME_KEYSTORE`, `SENDME_STORE_PASSWORD`, `SENDME_KEY_ALIAS`, and `SENDME_KEY_PASSWORD` in a private environment before building a signed release. Keep the release key offline and backed up; do not commit passwords. A release signed with a different key cannot update the currently installed debug APK in place. Export and verify a backup before migrating it.
 
-Use **Devices** to connect the instrument. **Measure** shows the latest saved result and five recent readings. Offset mode subtracts the configured millimetres from each new raw distance. The previous result keeps its capture-time offset. **History** stores received readings on the phone across all tabs. An empty or invalid offset leaves the captured raw distance available without a derived clearance.
+Use **Devices** to connect the instrument. **Measure** starts empty on launch and shows only the latest standalone result captured there during this app session. Offset mode subtracts the configured millimetres from each new raw distance. The previous result keeps its capture-time offset. **History** automatically stores received readings on the phone across all tabs. An empty or invalid offset leaves the captured raw distance available without a derived clearance.
 
 In **Inspect**, tap **Start inspection** and choose a built-in template, create your own template, or copy a previous inspection's setup. Enter the inspection name. Project and machine are optional and editable from the inspection settings menu. Copying a setup carries over blade and position counts, labels, angles, offset, project and machine. New inspections start with empty reading histories. **Save setup as template** stores a named copy on this phone.
 
@@ -22,7 +24,7 @@ Tap a diagram marker to select it. Hold it, tap it again, or use **Edit position
 
 Select the blade and position. Use the physical Bosch button or the fixed **Capture new reading** control. Each fresh distance saves automatically. Retakes append attempts, and the two readouts show the latest device result and manual reference independently. Tap **Enter manual reading** to add a reference. The difference uses device clearance minus manual clearance. A check marks a valid clearance, a pencil marks a manual entry, a ruler marks raw distance and a warning marks a negative value awaiting review.
 
-**Auto-advance after measurement** starts off and persists on this phone. When enabled, the app waits for the inspection and History writes, then moves forward to the next incomplete position in blade order. Raw-only readings and unverified negative results stay in place. At the end, review the report or select another position. Changing positions never fires the laser.
+The selected blade and position stay in place after each reading. Use **Next cell**, the previous button or the diagram when ready to move. Changing positions never fires the laser.
 
 After a cancelled or timed-out request, late readings go to History as unassigned. Start a fresh app capture or reconnect to resume position assignment. For a failed inspection write use **Retry save**. For a pending History copy open **History** and tap **Retry**.
 
@@ -30,7 +32,7 @@ The app stores inspections in a separate versioned JSON file in its documents di
 
 ### Editing and reporting
 
-Use the reading menu in Recent measurements, History, or an inspection cell to edit or delete an entry. An assigned reading is a snapshot. Edits to History leave existing inspections independent. Laser corrections retain the original instrument capture.
+Use the reading menu in History or an inspection cell to edit or delete an entry. An assigned reading is a snapshot. Edits to History leave existing inspections independent. Laser corrections retain the original instrument capture.
 
 **Inspection offset** applies to future captures. Leave it blank to save raw distance or enter zero for direct clearance. Saved attempts retain their original offset.
 

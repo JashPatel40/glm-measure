@@ -71,6 +71,8 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
   }
 
   final selectedHistory = <SavedMeasurement>{};
+  DateTimeRange? historyDates;
+  String? lastCustomId;
   int observedRevision = 0;
   bool writeError = false;
   final offset = TextEditingController();
@@ -189,7 +191,16 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
         for (final reading in batch) {
           finishConfirmation(reading.id, true);
         }
-        if (mounted) setState(() => measurements = updated);
+        if (mounted) {
+          setState(() {
+            measurements = updated;
+            for (final reading in batch) {
+              if (reading.source == 'Measure' && reading.inspectionId == null) {
+                lastCustomId = reading.id;
+              }
+            }
+          });
+        }
       }
     } catch (_) {
       failConfirmations();
@@ -257,7 +268,8 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
     final label = MaterialLocalizations.of(context).formatFullDate(date);
     if (!await confirmReadingDeletion(
       context,
-      'Delete ${chosen.length} selected readings from $label? Other dates and inspection reports are unchanged.',
+      'Delete ${chosen.length} selected ${chosen.length == 1 ? "reading" : "readings"} from $label? Other dates and inspection reports are unchanged.',
+      count: chosen.length,
     ))
       return;
     if (!mounted) return;
@@ -273,6 +285,11 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
   Widget historyPage(BuildContext context) => HistoryView(
     measurements: measurements,
     selectedHistory: selectedHistory,
+    dates: historyDates,
+    onDatesChanged: (range) => setState(() {
+      historyDates = range;
+      selectedHistory.clear();
+    }),
     loadingHistory: loadingHistory,
     savingHistory: savingHistory,
     historyError: historyError,
@@ -437,7 +454,9 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
     final theme = Theme.of(context);
     final mm = double.tryParse(offset.text.trim());
     final valid = mm != null && mm.isFinite && mm >= 0;
-    final latest = measurements.firstOrNull;
+    final latest = lastCustomId == null
+        ? null
+        : measurements.where((r) => r.id == lastCustomId).firstOrNull;
     final active = session.requestPending;
     final saving =
         savingHistory || pending.isNotEmpty || confirmations.isNotEmpty;
@@ -471,6 +490,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       DropdownButton<String>(
+                        underline: const SizedBox.shrink(),
                         value: unit,
                         items: [
                           for (final u in inspectionUnits.keys)
@@ -481,6 +501,7 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                             : (u) => setState(() => unit = u!),
                       ),
                       DropdownButton<int>(
+                        underline: const SizedBox.shrink(),
                         value: decimalPlaces,
                         items: [
                           for (var i = 0; i <= 6; i++)
@@ -498,9 +519,15 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
               ),
               const SizedBox(height: 8),
               SegmentedButton<bool>(
-                style: const ButtonStyle(
-                  minimumSize: WidgetStatePropertyAll(Size(48, 48)),
-                  shape: WidgetStatePropertyAll(
+                style: ButtonStyle(
+                  backgroundColor: WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.selected)
+                        ? theme.colorScheme.primaryContainer
+                        : theme.colorScheme.surface,
+                  ),
+                  minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
+                  side: const WidgetStatePropertyAll(BorderSide.none),
+                  shape: const WidgetStatePropertyAll(
                     RoundedRectangleBorder(
                       borderRadius: BorderRadius.all(Radius.circular(10)),
                     ),
@@ -524,9 +551,9 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                     ? null
                     : (v) => setState(() => offsetMode = v.first),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 16),
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
                   color: instrumentInk,
                   borderRadius: BorderRadius.circular(12),
@@ -547,13 +574,13 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                           letterSpacing: 1.2,
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 14),
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
                           '${value(latest?.resultMeters)} $unit',
                           style: numericStyle.copyWith(
-                            fontSize: 44,
+                            fontSize: 48,
                             color: Colors.white,
                           ),
                         ),
@@ -562,7 +589,6 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                           status != 'Waiting for a fresh reading')
                         const Text('Waiting for a fresh reading'),
                       if (latest != null) ...[
-                        Text(latest.sourceLabel),
                         if (latest.offsetMillimeters != null ||
                             latest.correctedMm != null)
                           Text(
@@ -614,40 +640,6 @@ class _DiagnosticPageState extends State<DiagnosticPage> {
                   onChanged: (_) => setState(() {}),
                 ),
               ],
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Recent measurements',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: active ? null : () => setState(() => page = 2),
-                    child: const Text('View all'),
-                  ),
-                ],
-              ),
-              if (measurements.isEmpty && !loadingHistory && !historyError)
-                const Text('New readings are saved automatically.'),
-              for (final reading in measurements.take(5))
-                Card(
-                  child: ListTile(
-                    title: Text(
-                      '${formatReading(reading.resultMeters, reading.unit)} ${reading.unit}',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    subtitle: Text(
-                      '${reading.sourceLabel}\n${localStamp(reading.savedAt.toIso8601String())}',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    trailing: ReadingMenu(
-                      enabled: !savingHistory,
-                      onSelected: (action) => changeHistory(reading, action),
-                    ),
-                  ),
-                ),
             ],
           ),
         ),

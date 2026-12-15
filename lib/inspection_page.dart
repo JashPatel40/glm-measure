@@ -78,34 +78,9 @@ class InspectionPageState extends State<InspectionPage> {
     super.dispose();
   }
 
-  bool autoAdvance = false;
-  bool changingPreference = false;
-  bool preferenceFailed = false;
-  int? pendingConnection;
   Future<bool>? pendingHistory;
   final queuedCaptures =
-      <({Setup attempt, int index, int connection, Future<bool>? history})>[];
-
-  Future<void> setAutoAdvance(bool value) async {
-    if (changingPreference || controlsLocked) return;
-    setState(() => changingPreference = true);
-    try {
-      await writeJsonRows(preferenceFile, [
-        {'autoAdvance': value},
-      ]);
-      if (mounted)
-        setState(() {
-          autoAdvance = value;
-          preferenceFailed = false;
-        });
-    } catch (_) {
-      if (mounted) setState(() => preferenceFailed = true);
-    } finally {
-      if (mounted) setState(() => changingPreference = false);
-    }
-  }
-
-  File get preferenceFile => File('${file.path}.preferences.json');
+      <({Setup attempt, int index, Future<bool>? history})>[];
 
   void selectCell(int b, int p) {
     if (controlsLocked) return;
@@ -119,20 +94,13 @@ class InspectionPageState extends State<InspectionPage> {
 
   void enqueue(Setup attempt, int index, {Future<bool>? history}) {
     stageAttempt(sessions![index], attempt);
-    final connection = widget.tool.connectionRevision;
     setState(() {
       if (pendingAttempt == null) {
         pendingAttempt = attempt;
         pendingIndex = index;
-        pendingConnection = connection;
         pendingHistory = history;
       } else {
-        queuedCaptures.add((
-          attempt: attempt,
-          index: index,
-          connection: connection,
-          history: history,
-        ));
+        queuedCaptures.add((attempt: attempt, index: index, history: history));
       }
     });
     saveCapture();
@@ -199,40 +167,6 @@ class InspectionPageState extends State<InspectionPage> {
     );
   }
 
-  void advanceAfterSave(int index, Setup attempt, int? connection) {
-    if (!autoAdvance ||
-        changingPreference ||
-        !widget.active ||
-        selected != index ||
-        !widget.tool.canPressMeasure ||
-        widget.tool.bluetoothOff ||
-        widget.tool.connectionRevision != connection ||
-        attempt['laser'] == null ||
-        attempt['blade'] != blade ||
-        attempt['position'] != position ||
-        pendingAttempt != null ||
-        ModalRoute.of(context)?.isCurrent != true)
-      return;
-    final summary = summaryFor(sessions![index]);
-    final cell = summary.cells[(blade, position)];
-    if (cell == null ||
-        cell.clearance == null ||
-        cell.attempts.last['id'] != attempt['id']) {
-      return;
-    }
-    final next = summary.nextPending(blade, position);
-    if (next != null) {
-      blade = next.$1;
-      position = next.$2;
-      attemptLimit = 20;
-      captureStatus += ' · Advanced to B$blade / P$position';
-    } else {
-      captureStatus += summary.complete
-          ? ' · All positions recorded'
-          : ' · End of sequence';
-    }
-  }
-
   Future<void> saveCapture() async {
     if (writing || savingCapture || pendingAttempt == null) return;
     savingCapture = true;
@@ -248,7 +182,6 @@ class InspectionPageState extends State<InspectionPage> {
               attempt,
           ],
         };
-        final connection = pendingConnection;
         final confirmation = pendingHistory;
         final saved = await persist(rows, index);
         final historySaved =
@@ -259,13 +192,11 @@ class InspectionPageState extends State<InspectionPage> {
             if (queuedCaptures.isEmpty) {
               pendingAttempt = null;
               pendingIndex = null;
-              pendingConnection = null;
               pendingHistory = null;
             } else {
               final next = queuedCaptures.removeAt(0);
               pendingAttempt = next.attempt;
               pendingIndex = next.index;
-              pendingConnection = next.connection;
               pendingHistory = next.history;
             }
             captureStatus =
@@ -285,9 +216,6 @@ class InspectionPageState extends State<InspectionPage> {
             selected == index &&
             ModalRoute.of(context)?.isCurrent == true) {
           await verifyNegative(attempt);
-        }
-        if (mounted && historySaved && autoAdvance) {
-          setState(() => advanceAfterSave(index, attempt, connection));
         }
       }
     } finally {
@@ -316,13 +244,6 @@ class InspectionPageState extends State<InspectionPage> {
             '${(await getApplicationDocumentsDirectory()).path}/anfd-inspections-v1.json',
           );
       templateFile = File('${file.path}.templates.json');
-      try {
-        final settings = await readJsonRows(preferenceFile);
-        autoAdvance =
-            settings.isNotEmpty && settings.first['autoAdvance'] == true;
-      } catch (_) {
-        preferenceFailed = true;
-      }
       final loadedTemplates = await readJsonRows(templateFile);
       final rows = await readJsonRows(file);
       final pending = pendingRecords(file);
@@ -984,9 +905,6 @@ class InspectionPageState extends State<InspectionPage> {
           color: editable ? colors.surface : instrumentInk,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
-            side: BorderSide(
-              color: editable ? colors.outlineVariant : instrumentInk,
-            ),
           ),
           child: InkWell(
             borderRadius: BorderRadius.circular(10),
@@ -1085,34 +1003,15 @@ class InspectionPageState extends State<InspectionPage> {
           ),
         if (cell?.negativeVerified == true)
           const Text('Verified negative clearance'),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(
-            'Auto-advance after measurement',
-            style: t.textTheme.bodyMedium,
-          ),
-          value: autoAdvance,
-          onChanged: controlsLocked || changingPreference
-              ? null
-              : setAutoAdvance,
-        ),
-        if (preferenceFailed)
-          Text(
-            'Could not load or save auto-advance. Check the switch and try again.',
-            style: TextStyle(color: colors.error),
-          ),
+        const SizedBox(height: 12),
       ],
     );
     final wide =
         MediaQuery.sizeOf(context).width >= 640 &&
         MediaQuery.sizeOf(context).height < 500;
-    final fieldDecoration = InputDecoration(
+    const fieldDecoration = InputDecoration(
       isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      enabledBorder: OutlineInputBorder(
-        borderSide: BorderSide(color: colors.outlineVariant),
-        borderRadius: BorderRadius.circular(10),
-      ),
+      contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
     );
     final selectors = Row(
       children: [
@@ -1151,15 +1050,12 @@ class InspectionPageState extends State<InspectionPage> {
     );
     final offsetButton = Material(
       color: colors.surface,
-      shape: RoundedRectangleBorder(
-        side: BorderSide(color: colors.outlineVariant),
-        borderRadius: BorderRadius.circular(10),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       child: InkWell(
         onTap: controlsLocked ? null : () => setOffset(s),
         borderRadius: BorderRadius.circular(10),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           child: Row(
             children: [
               Expanded(
@@ -1362,7 +1258,7 @@ class InspectionPageState extends State<InspectionPage> {
       bar: MeasureBar(
         ready: tool.canPressMeasure && !tool.bluetoothOff,
         busy: capturing,
-        locked: controlsLocked || tool.busy || changingPreference,
+        locked: controlsLocked || tool.busy,
         measure: capture,
         connect: widget.onConnect,
         message: message,

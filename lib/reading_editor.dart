@@ -11,8 +11,8 @@ class ReadingMenu extends StatelessWidget {
     enabled: enabled,
     tooltip: 'Reading options',
     onSelected: onSelected,
-    itemBuilder: (_) => const [
-      PopupMenuItem(
+    itemBuilder: (_) => [
+      const PopupMenuItem(
         value: 'edit',
         child: ListTile(
           leading: Icon(Icons.edit_outlined),
@@ -22,8 +22,10 @@ class ReadingMenu extends StatelessWidget {
       PopupMenuItem(
         value: 'delete',
         child: ListTile(
-          leading: Icon(Icons.delete_outline),
-          title: Text('Delete reading'),
+          iconColor: Theme.of(context).colorScheme.error,
+          textColor: Theme.of(context).colorScheme.error,
+          leading: const Icon(Icons.delete_outline),
+          title: const Text('Delete reading'),
         ),
       ),
     ],
@@ -32,13 +34,16 @@ class ReadingMenu extends StatelessWidget {
 
 Future<bool> confirmReadingDeletion(
   BuildContext context,
-  String detail,
-) async =>
+  String detail, {
+  int count = 1,
+}) async =>
     await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         scrollable: true,
-        title: const Text('Delete this reading?'),
+        title: Text(
+          count == 1 ? 'Delete this reading?' : 'Delete $count readings?',
+        ),
         content: Text(detail),
         actions: [
           TextButton(
@@ -46,8 +51,12 @@ Future<bool> confirmReadingDeletion(
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete reading'),
+            child: Text(count == 1 ? 'Delete reading' : 'Delete readings'),
           ),
         ],
       ),

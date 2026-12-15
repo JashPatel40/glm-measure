@@ -56,15 +56,6 @@ class InspectionSummary {
   int get total => (session['blades'] as int) * (session['positions'] as int);
   int get measured => cells.values.where((c) => c.measured).length;
   bool get complete => measured == total;
-
-  (int, int)? nextPending(int blade, int position) {
-    final count = session['positions'] as int;
-    for (var i = (blade - 1) * count + position; i < total; i++) {
-      final key = (i ~/ count + 1, i % count + 1);
-      if (cells[key]?.measured != true) return key;
-    }
-    return null;
-  }
 }
 
 class InspectionReportPage extends StatelessWidget {

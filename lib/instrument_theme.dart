@@ -6,11 +6,19 @@ ThemeData instrumentTheme(Brightness brightness) {
     seedColor: const Color(0xff006968),
     brightness: brightness,
     primary: dark ? const Color(0xff80ddd0) : const Color(0xff006961),
+    primaryContainer: dark ? const Color(0xff214e49) : const Color(0xffd8efeb),
+    onPrimaryContainer: dark
+        ? const Color(0xffaff4eb)
+        : const Color(0xff004f49),
     surface: dark ? const Color(0xff15232c) : Colors.white,
   );
   final base = ThemeData(colorScheme: colors, useMaterial3: true);
   final text = base.textTheme;
-  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
+  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+  final inputBorder = UnderlineInputBorder(
+    borderRadius: BorderRadius.circular(10),
+    borderSide: BorderSide.none,
+  );
   final button = ButtonStyle(
     minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
     shape: WidgetStatePropertyAll(shape),
@@ -49,14 +57,14 @@ ThemeData instrumentTheme(Brightness brightness) {
       height: 66,
       backgroundColor: colors.surface,
       elevation: 0,
-      indicatorColor: colors.primaryContainer,
+      indicatorColor: dark ? const Color(0xff204942) : const Color(0xffd8efeb),
       labelTextStyle: WidgetStatePropertyAll(text.labelMedium),
     ),
     cardTheme: CardThemeData(
       color: colors.surface,
       elevation: 0,
-      margin: const EdgeInsets.only(bottom: 8),
-      shape: shape.copyWith(side: BorderSide(color: colors.outlineVariant)),
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: shape,
     ),
     listTileTheme: const ListTileThemeData(
       contentPadding: EdgeInsets.symmetric(horizontal: 12),
@@ -71,12 +79,22 @@ ThemeData instrumentTheme(Brightness brightness) {
       helperMaxLines: 3,
       filled: true,
       fillColor: colors.surface,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      border: inputBorder,
+      enabledBorder: inputBorder,
+      focusedBorder: inputBorder.copyWith(
+        borderSide: BorderSide(color: colors.primary, width: 2),
+      ),
+      errorBorder: inputBorder.copyWith(
+        borderSide: BorderSide(color: colors.error),
+      ),
+      focusedErrorBorder: inputBorder.copyWith(
+        borderSide: BorderSide(color: colors.error, width: 2),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
     ),
     dialogTheme: DialogThemeData(
       shape: shape,
-      backgroundColor: colors.surface,
+      backgroundColor: dark ? const Color(0xff0c171f) : const Color(0xfff2f5f7),
       titleTextStyle: text.titleLarge?.copyWith(
         fontSize: 18,
         fontWeight: FontWeight.w600,

@@ -132,12 +132,14 @@ class _OffsetEditorState extends State<OffsetEditor> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final ready = widget.tool.canPressMeasure && !widget.tool.bluetoothOff;
+    const fieldPadding = EdgeInsets.symmetric(horizontal: 12, vertical: 6);
     final valueField = TextFormField(
       controller: controller,
       enabled: !measuring,
       autovalidateMode: AutovalidateMode.onUserInteraction,
       decoration: InputDecoration(
         labelText: 'Offset',
+        contentPadding: fieldPadding,
         hintText: 'Optional',
         floatingLabelBehavior: FloatingLabelBehavior.always,
         suffixIcon: controller.text.isEmpty || measuring
@@ -174,7 +176,10 @@ class _OffsetEditorState extends State<OffsetEditor> {
       initialValue: unit,
       isExpanded: true,
       onTap: () => FocusScope.of(context).unfocus(),
-      decoration: const InputDecoration(labelText: 'Offset unit'),
+      decoration: const InputDecoration(
+        labelText: 'Offset unit',
+        contentPadding: fieldPadding,
+      ),
       items: [
         for (final u in inspectionUnits.keys)
           DropdownMenuItem(value: u, child: Text(u)),
@@ -224,12 +229,12 @@ class _OffsetEditorState extends State<OffsetEditor> {
                         'This value is subtracted from new readings only.',
                       ),
                     ],
-                    SizedBox(height: compact ? 14 : 20),
+                    SizedBox(height: compact ? 10 : 20),
                     LayoutBuilder(
                       builder: (context, box) {
                         final scale =
                             MediaQuery.textScalerOf(context).scale(16) / 16;
-                        if (box.maxWidth < 290 * scale) {
+                        if (box.maxWidth < 310 * scale) {
                           return Column(
                             children: [
                               valueField,
@@ -243,7 +248,7 @@ class _OffsetEditorState extends State<OffsetEditor> {
                           children: [
                             Expanded(child: valueField),
                             const SizedBox(width: 12),
-                            SizedBox(width: 112 * scale, child: unitField),
+                            SizedBox(width: 132 * scale, child: unitField),
                           ],
                         );
                       },
