@@ -1,7 +1,9 @@
 # Changelog
 ## [Unreleased]
 ### Added
-- Fixed capture controls, independent device and manual results, marker status icons and previous-position navigation.
+- Fixed capture controls, separate device and manual readouts, marker status icons and previous-position navigation.
+- Auto-advance after measurement (off by default, remembered on the phone).
+- Readings record the device driver id (`bosch-glm`) in an optional `driver` field. Older readings are unchanged and backups stay at version 1.
 - History filters for today, one date or an inclusive date range, with full-width daily selection and a right-aligned red delete action.
 - Devices screen shows a short notice when Bluetooth is off and hides scanning until it is on.
 - Contributor rules, git workflow, release process, protected areas and definition of done in docs/.
@@ -10,6 +12,8 @@
 
 
 ### Changed
+- A new laser reading in the same cell clears the current manual reference. Earlier manual readings stay in the attempts and the report.
+- Inspection offset has its own line, and the Devices scan bar has spacing, so neither overlaps other controls.
 - Inspection positions stay selected until the operator moves. Measure shows only the current session's latest standalone reading. Saved readings remain in History.
 - Lighter cards, filled form fields and more space around measurement values.
 - Compact inspection, measurement, history, setup and report layouts. Interrupted requests leave late results unassigned in History.

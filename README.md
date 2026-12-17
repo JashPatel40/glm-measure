@@ -14,7 +14,7 @@ Use the app bar's **Backup and restore** menu with the Bosch disconnected and sa
 
 ### Production signing
 
-Debug APKs keep the existing debug signing identity. Release builds no longer use debug signing. Set `SENDME_KEYSTORE`, `SENDME_STORE_PASSWORD`, `SENDME_KEY_ALIAS`, and `SENDME_KEY_PASSWORD` in a private environment before building a signed release. Keep the release key offline and backed up; do not commit passwords. A release signed with a different key cannot update the currently installed debug APK in place. Export and verify a backup before migrating it.
+Release APKs are signed with a dedicated release key and never with the debug key. Build one with `powershell -ExecutionPolicy Bypass -File tool/build_release.ps1`, which reads the key settings (`SENDME_KEYSTORE`, `SENDME_STORE_PASSWORD`, `SENDME_KEY_ALIAS`, `SENDME_KEY_PASSWORD`) from a private file outside the repository. A plain `flutter build apk --release` is left unsigned on purpose. Keep the release key backed up offline and never commit it or its passwords. The signing identity must not change again; see [docs/RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md), including the one-time move from the old debug key (export a backup first).
 
 Use **Devices** to connect the instrument. **Measure** starts empty on launch and shows only the latest standalone result captured there during this app session. Offset mode subtracts the configured millimetres from each new raw distance. The previous result keeps its capture-time offset. **History** automatically stores received readings on the phone across all tabs. An empty or invalid offset leaves the captured raw distance available without a derived clearance.
 
@@ -22,7 +22,9 @@ In **Inspect**, tap **Start inspection** and choose a built-in template, create 
 
 Tap a diagram marker to select it. Hold it, tap it again, or use **Edit position** to enter a name or angle. The diagram shows angles in degrees when entered and keeps the markers in position order. Larger configurations use a grid. Labels apply across blades and appear on the report.
 
-Select the blade and position. Use the physical Bosch button or the fixed **Capture new reading** control. Each fresh distance saves automatically. Retakes append attempts, and the two readouts show the latest device result and manual reference independently. Tap **Enter manual reading** to add a reference. The difference uses device clearance minus manual clearance. A check marks a valid clearance, a pencil marks a manual entry, a ruler marks raw distance and a warning marks a negative value awaiting review.
+Select the blade and position. Use the physical Bosch button or the fixed **Capture new reading** control. Each fresh distance saves automatically. Retakes append attempts. The two readouts show the latest device result and the current manual reference. Tap **Enter manual reading** to add a reference. A new laser reading in the same cell clears the manual box, so enter a new reference to compare again. Earlier manual readings stay in the attempt list and the report. The difference uses device clearance minus manual clearance.
+
+**Auto-advance after measurement** is off by default and is remembered on this phone. When on, a valid saved device clearance moves to the next incomplete position. Manual entry, raw-only distances, negative readings awaiting review and failed saves never advance. A check marks a valid clearance, a pencil marks a manual entry, a ruler marks raw distance and a warning marks a negative value awaiting review.
 
 The selected blade and position stay in place after each reading. Use **Next cell**, the previous button or the diagram when ready to move. Changing positions never fires the laser.
 
@@ -56,7 +58,7 @@ flutter test
 flutter run -d <device-id>
 ```
 
-Use the device ID shown by `flutter devices`. For a standalone debug APK use `flutter build apk --debug`. The default output is build/app/outputs/flutter-apk/app-debug.apk. Release packaging and release signing belong to the later delivery phase.
+Use the device ID shown by `flutter devices`. For a standalone debug APK use `flutter build apk --debug`. The default output is build/app/outputs/flutter-apk/app-debug.apk. For a signed release APK use `tool/build_release.ps1` (see Production signing). The code is organised as a shared app plus one folder per device family under `lib/devices/`; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Each saved reading records the id of the device driver that took it (`bosch-glm`); older readings have none.
 
 ## First bench test
 
